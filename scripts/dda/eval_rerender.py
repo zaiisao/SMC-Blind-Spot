@@ -72,6 +72,13 @@ def main(args):
     rdir = (ROOT / args.rerender_dir) if not Path(args.rerender_dir).is_absolute() else Path(args.rerender_dir)
     fold_of = dict(l.split() for l in (ANN / "8-folds.split").read_text().splitlines() if l.strip())
     post = Postprocessor(type="minimal", fps=50)
+    if args.casm:                                      # CASM decoding (He et al., 2026) instead of peak picking
+        from casm_beat_tracking import CASMProcessor
+        _casm = CASMProcessor(input_type="logits")
+
+        def post(b, d):
+            ev = _casm(np.stack([b.double().cpu().numpy(), d.double().cpu().numpy()], 1))
+            return ev[:, 0], ev[ev[:, 1] == 1, 0]
     trackers = {}
     rows = []
     for f in sorted(rdir.glob("smc_*.wav")):
@@ -106,7 +113,7 @@ def main(args):
         print(f"{stem} fold{fold}  F orig {row['original_F']:.3f}  rerender {row['rerender_F']:.3f}  "
               f"ens {row['ensemble_F']:.3f}  lag {row['onset_lag_ms']:+.0f} ms", flush=True)
 
-    out = rdir / "eval.csv"
+    out = rdir / ("eval_casm.csv" if args.casm else "eval.csv")
     with open(out, "w", newline="") as fh:
         w = csv.DictWriter(fh, fieldnames=list(rows[0]))
         w.writeheader()
@@ -141,4 +148,5 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("rerender_dir")
     p.add_argument("--gpu", type=int, default=0)
+    p.add_argument("--casm", action="store_true", help="decode with CASM instead of peak picking")
     main(p.parse_args())
