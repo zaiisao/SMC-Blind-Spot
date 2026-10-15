@@ -92,6 +92,17 @@ def main(args):
             m = min(c.shape[1], target.shape[1])
             return ((c[:, :m] - target[:, :m]) ** 2).sum()
 
+        if args.roundtrip:                            # control: autoencoder only, no diffusion
+            with torch.no_grad(), torch.autocast("cuda", enabled=False):
+                latent, _ = sa3._encode_audio_input((sr, wav.to(dev)), n)    # init_audio's own path
+                latent = latent if latent.dim() == 3 else latent[None]
+                a = ae32.decode(latent.float())[0].float().cpu()[:, :n]
+            sf.write(dst, a.T.numpy(), sr)
+            meta["pieces"][f.stem] = {"roundtrip": True}
+            meta_path.write_text(json.dumps(meta, indent=1))
+            print(f"[{i + 1}/{len(files)}] {f.stem} round trip", flush=True)
+            continue
+
         inner = sa3.model.model
         guide = GuidedDenoiser(inner, loss_fn, w=args.w, t_max=1.0)
         sa3.model.model = guide
@@ -124,4 +135,6 @@ if __name__ == "__main__":
     p.add_argument("--cfg", type=float, default=7.0)
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--limit", type=int, default=0)
+    p.add_argument("--roundtrip", action="store_true",
+                   help="control: encode and decode with the autoencoder only, no diffusion")
     main(p.parse_args())
