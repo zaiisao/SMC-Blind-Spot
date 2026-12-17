@@ -7,3 +7,9 @@
 [submodule "Beat-Transformer"]
 	path = third-party/Beat-Transformer
 	url = https://github.com/zhaojw1998/Beat-Transformer.git
+[submodule "third-party/explore_this"]
+	path = third-party/explore_this
+	url = https://github.com/CPJKU/explore_this.git
+[submodule "third-party/AlignBeat"]
+	path = third-party/AlignBeat
+	url = https://github.com/zaiisao/AlignBeat.git

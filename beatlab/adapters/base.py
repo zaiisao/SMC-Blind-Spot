@@ -11,6 +11,7 @@ class RunContext:
     output_dir: Path
     partition: dict[str, Any]
     config: dict[str, Any]
+    records: list[Any] | None = None
 
 class ModelAdapter(Protocol):
     name: str

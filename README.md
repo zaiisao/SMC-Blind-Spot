@@ -172,9 +172,10 @@ See [configs/swarms/example.yaml](configs/swarms/example.yaml) for multiple seed
 
 ```bash
 beatlab swarm plan configs/swarms/example.yaml --registry data/beatlab/recordings.jsonl
-beatlab swarm run configs/swarms/example.yaml --registry data/beatlab/recordings.jsonl --dry-run
+beatlab swarm run configs/swarms/example.yaml --registry data/beatlab/recordings.jsonl
+beatlab swarm run configs/swarms/example.yaml --registry data/beatlab/recordings.jsonl --execute
 ```
 
-The initial CLI prints native commands during planning. Execution is local and intentionally minimal; inspect resolved commands and data paths before launching. Beat This needs compatible precomputed spectrograms. The adapter symlinks the native `track.npy` layout when available. Explore This and AlignBeat are registered but have no verified adapters yet; see [reports/BEATLAB_V0.1.md](reports/BEATLAB_V0.1.md).
+Planning loads and hash-checks the registry and manifest, resolves annotation and feature paths from the registry, validates all native augmentation feature variants, prepares the native tree, and writes run provenance. `swarm run` only executes with `--execute`. The adapters use isolated runtime overlays built from each pinned submodule object, leaving upstream worktrees untouched. Beat This, Explore This and AlignBeat share Beat This's feature representation; their pinned preprocessing implementations have matching SHA-256 hashes. Each keeps its native training script, model and training objective. See [reports/BEATLAB_V0.1.md](reports/BEATLAB_V0.1.md) for verification and limits.
 
-Run `python3 -m pytest tests/` when pytest is installed. The implementation report records smoke checks and limitations.
+Run `python3 -m unittest tests.test_beatlab -v`. The actual native data module check runs when Torch, NumPy and PyTorch Lightning are installed.

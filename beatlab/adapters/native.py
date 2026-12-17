@@ -1,0 +1,322 @@
+"""Shared external runtime integration for native CPJKU training scripts.
+
+The pinned upstream source remains untouched. A small runtime overlay is built
+from the exact submodule commit; it adds data/checkpoint path hooks, an explicit
+test-dataset setting, and an opt-out from the post-fit test call.
+"""
+from __future__ import annotations
+
+import hashlib
+import io
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import zipfile
+from pathlib import Path
+from typing import Any
+
+from beatlab.adapters.base import RunContext
+
+PATCH_VERSION = "beatlab-native-paths-membership-no-test-v1"
+MODEL_SOURCES = {
+    "beat_this": ("third-party/beat_this", "beat_this", "beat_this"),
+    "explore_this": ("third-party/explore_this", "explore_this", "explore_this"),
+    "alignbeat": ("third-party/AlignBeat", "beat_this", "alignbeat"),
+}
+MODEL_PACKAGES = {
+    "beat_this": ["beat_this"],
+    "explore_this": ["explore_this"],
+    "alignbeat": ["beat_this", "alignbeat"],
+}
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+MODEL_SUBMODULES = {
+    "beat_this": "third-party/beat_this",
+    "explore_this": "third-party/explore_this",
+    "alignbeat": "third-party/AlignBeat",
+}
+PARTITION_CONTROL_OVERRIDES = {
+    "data_dir", "checkpoint_dir", "test_dataset", "test_after_training", "fold", "hung_data", "val", "seed",
+    "no_val", "train", "validation", "test", "train_ids", "validation_ids",
+}
+NATIVE_AUG_DEFAULTS = {
+    "tempo_augmentation": True,
+    "pitch_augmentation": True,
+    "mask_augmentation": True,
+}
+
+
+def _resolved_revision(repo: Path) -> str:
+    return subprocess.check_output(["git", "-C", str(repo), "rev-parse", "HEAD"], text=True).strip()
+
+
+def _sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _patched_train_script(source: str) -> str:
+    replacements = [
+        (
+            'data_dir = Path(__file__).parent.parent.relative_to(Path.cwd()) / "data"',
+            'data_dir = Path(args.data_dir) if args.data_dir else Path(__file__).parent.parent.relative_to(Path.cwd()) / "data"',
+        ),
+        (
+            'checkpoint_dir = (\n        Path(__file__).parent.parent.relative_to(Path.cwd()) / "checkpoints"\n    )',
+            'checkpoint_dir = Path(args.checkpoint_dir) if args.checkpoint_dir else Path(__file__).parent.parent.relative_to(Path.cwd()) / "checkpoints"',
+        ),
+        ('test_dataset="gtzan",', 'test_dataset=args.test_dataset,'),
+        ('    trainer.test(pl_model, datamodule)', '    if args.test_after_training:\n        trainer.test(pl_model, datamodule)'),
+        (
+            '    parser.add_argument("--name", type=str, default="")',
+            '    parser.add_argument("--name", type=str, default="")\n'
+            '    parser.add_argument("--data-dir", type=str, default="")\n'
+            '    parser.add_argument("--checkpoint-dir", type=str, default="")\n'
+            '    parser.add_argument("--test-dataset", type=str, default="gtzan")\n'
+            '    parser.add_argument("--test-after-training", default=True, action=argparse.BooleanOptionalAction)',
+        ),
+    ]
+    for old, new in replacements:
+        count = source.count(old)
+        if count != 1:
+            raise RuntimeError(f"native patch {PATCH_VERSION} expected one occurrence of {old[:60]!r}, found {count}")
+        source = source.replace(old, new)
+    return source
+
+
+class NativeBeatTrackingAdapter:
+    """Generate native-layout inputs and invoke an upstream native trainer."""
+
+    def __init__(self, name: str, repository: str | Path | None = None):
+        if name not in MODEL_SOURCES:
+            raise ValueError(f"unsupported native model {name}")
+        default_repo, self.package_name, self.native_dataset_module = MODEL_SOURCES[name]
+        self.name = name
+        self.repository = Path(repository or default_repo).resolve()
+
+    def environment_requirements(self):
+        return {"python": ">=3.10", "native_repository": str(self.repository), "gpu": "cuda"}
+
+    @staticmethod
+    def _native_feature_variants(hyperparameters: dict[str, Any]) -> list[str]:
+        variants = ["track.npy"]
+        if hyperparameters.get("pitch_augmentation", True):
+            variants.extend(f"track_ps{n}.npy" for n in range(-5, 7) if n)
+        if hyperparameters.get("tempo_augmentation", True):
+            variants.extend(f"track_ts{n}.npy" for n in range(-20, 21, 4) if n)
+        return variants
+
+    def _resolve_features(self, recording, hyperparameters):
+        path = Path(recording.feature_path) if recording.feature_path else None
+        if path is None or not path.exists():
+            raise FileNotFoundError(f"recording {recording.recording_id} has no existing feature_path in registry: {recording.feature_path}")
+        variants = self._native_feature_variants(hyperparameters)
+        if path.suffix == ".npz":
+            if not zipfile.is_zipfile(path): raise ValueError(f"feature archive is not a valid NPZ: {path}")
+            with zipfile.ZipFile(path) as archive:
+                entries = {info.filename for info in archive.infolist()}
+                compressed = [i.filename for i in archive.infolist() if i.filename.endswith(".npy") and i.compress_type != zipfile.ZIP_STORED]
+                if compressed: raise ValueError(f"Beat This requires uncompressed NPZ features; compressed members in {path}: {compressed[:5]}")
+            stem = recording.recording_id.split("/", 1)[1]
+            missing = [f"{stem}/{name}" for name in variants if f"{stem}/{name}" not in entries]
+            if missing: raise FileNotFoundError(f"missing Beat This feature variants for {recording.recording_id} in {path}: {missing}")
+            return "archive", path
+        if path.suffix != ".npy": raise ValueError(f"feature_path must reference a Beat This NPY or NPZ asset: {path}")
+        if path.name != "track.npy": raise ValueError(f"per-recording feature_path must be the native track.npy file: {path}")
+        source_dir = path.parent
+        missing = [name for name in variants if not (source_dir / name).is_file()]
+        if missing: raise FileNotFoundError(f"missing native feature variants for {recording.recording_id} in {source_dir}: {missing}")
+        return "files", source_dir
+
+    def pinned_revision(self) -> str:
+        submodule_path = MODEL_SUBMODULES[self.name]
+        try:
+            revision = subprocess.check_output(
+                ["git", "-C", str(PROJECT_ROOT), "rev-parse", f":{submodule_path}"], text=True
+            ).strip()
+        except subprocess.CalledProcessError:
+            revision = subprocess.check_output(
+                ["git", "-C", str(PROJECT_ROOT), "rev-parse", f"HEAD:{submodule_path}"], text=True
+            ).strip()
+        subprocess.check_call(["git", "-C", str(self.repository), "cat-file", "-e", f"{revision}^{{commit}}"])
+        return revision
+
+    def _runtime_overlay(self, context: RunContext) -> tuple[Path, str]:
+        revision = self.pinned_revision()
+        overlay = context.output_dir / "native_overlay"
+        marker = overlay / "beatlab-overlay.json"
+        expected = {"model": self.name, "revision": revision, "patch_version": PATCH_VERSION}
+        if marker.exists() and json.loads(marker.read_text()) == expected:
+            return overlay, revision
+        if overlay.exists(): shutil.rmtree(overlay)
+        overlay.mkdir(parents=True)
+        archive_args = ["git", "-C", str(self.repository), "archive", revision,
+                        *MODEL_PACKAGES[self.name], "launch_scripts/train.py"]
+        archive = subprocess.check_output(archive_args)
+        with tarfile.open(fileobj=io.BytesIO(archive), mode="r:") as tf:
+            for member in tf.getmembers():
+                member_path = Path(member.name)
+                if member_path.is_absolute() or ".." in member_path.parts:
+                    raise RuntimeError(f"unsafe path in native source archive: {member.name}")
+            tf.extractall(overlay)
+        train_script = overlay / "launch_scripts/train.py"
+        if not train_script.is_file(): raise RuntimeError(f"pinned upstream {self.name} has no launch_scripts/train.py")
+        train_script.write_text(_patched_train_script(train_script.read_text()))
+        marker.write_text(json.dumps(expected, sort_keys=True, indent=2) + "\n")
+        return overlay, revision
+
+    def prepare_data(self, context: RunContext) -> Path:
+        records = context.records
+        if records is None: raise ValueError("run context has no verified dataset registry records")
+        by_id = {r.recording_id: r for r in records}
+        members = context.partition["recordings"]
+        all_ids = [rid for role in ("train", "validation", "test") for rid in members[role]]
+        missing = sorted(set(all_ids) - set(by_id))
+        if missing: raise ValueError(f"partition contains recording IDs missing from registry: {missing[:10]}")
+        for rid in all_ids:
+            parts = rid.split("/", 1)
+            if len(parts) != 2 or any(p in ("", ".", "..") or "\\" in p or "\t" in p or "\n" in p for p in parts):
+                raise ValueError(f"recording ID cannot be represented safely in Beat This native paths/splits: {rid!r}")
+        selected = [by_id[rid] for role in ("train", "validation") for rid in members[role]]
+        if not selected: raise ValueError("Beat This requires at least one train or validation recording")
+        for rid in members["test"]:
+            rec = by_id[rid]
+            if not rec.annotation_path or not Path(rec.annotation_path).is_file():
+                raise FileNotFoundError(f"test recording {rid} annotation_path missing from registry or filesystem: {rec.annotation_path}")
+        hyper = context.config.get("hyperparameters", {})
+        out = context.output_dir / "native_data"
+        staging = Path(tempfile.mkdtemp(prefix=".native-data-", dir=context.output_dir))
+        try:
+            ann_root = staging / "annotations"
+            spec_root = staging / "audio/spectrograms"
+            grouped: dict[str, list] = {}
+            for rec in selected: grouped.setdefault(rec.dataset_id, []).append(rec)
+            for dataset, dataset_records in sorted(grouped.items()):
+                downbeat_values = {r.downbeat_available for r in dataset_records}
+                if len(downbeat_values) != 1:
+                    raise ValueError(f"Beat This native info.json is dataset-level; mixed downbeat availability in {dataset}")
+                dataset_ann = ann_root / dataset
+                (dataset_ann / "annotations/beats").mkdir(parents=True, exist_ok=True)
+                (dataset_ann / "info.json").write_text(json.dumps({"has_downbeats": downbeat_values.pop()}, sort_keys=True) + "\n")
+                role_by_id = {rid: role for role in ("train", "validation") for rid in members[role]}
+                split_lines = []
+                archive_by_dataset = {}
+                for rec in sorted(dataset_records, key=lambda r:r.recording_id):
+                    if not rec.annotation_path or not Path(rec.annotation_path).is_file():
+                        raise FileNotFoundError(f"recording {rec.recording_id} annotation_path missing from registry or filesystem: {rec.annotation_path}")
+                    dataset_stem, stem = rec.recording_id.split("/", 1)
+                    if dataset_stem != dataset: raise ValueError(f"recording ID dataset mismatch: {rec.recording_id}")
+                    target_ann = dataset_ann / "annotations/beats" / f"{stem}.beats"
+                    target_ann.symlink_to(Path(rec.annotation_path).resolve())
+                    native_role = "train" if role_by_id[rec.recording_id] == "train" else "val"
+                    split_lines.append(f"{stem}\t{native_role}\n")
+                    kind, feature_source = self._resolve_features(rec, hyper)
+                    target_dataset = spec_root / dataset
+                    target_dataset.mkdir(parents=True, exist_ok=True)
+                    if kind == "archive":
+                        prior = archive_by_dataset.setdefault(dataset, feature_source)
+                        if prior != feature_source: raise ValueError(f"multiple NPZ feature archives for dataset {dataset}")
+                        dest = spec_root / f"{dataset}.npz"
+                        if not dest.exists(): dest.symlink_to(feature_source.resolve())
+                    else:
+                        dest_rec = target_dataset / stem
+                        dest_rec.mkdir(parents=True, exist_ok=True)
+                        for variant in self._native_feature_variants(hyper):
+                            (dest_rec / variant).symlink_to((feature_source / variant).resolve())
+                (dataset_ann / "single.split").write_text("".join(split_lines))
+            (staging / "beatlab_partition.json").write_text(json.dumps(context.partition, sort_keys=True, indent=2) + "\n")
+            if out.exists(): shutil.rmtree(out)
+            staging.replace(out)
+        except Exception:
+            shutil.rmtree(staging, ignore_errors=True)
+            raise
+        return out
+
+    def training_command(self, context: RunContext):
+        overlay, revision = self._runtime_overlay(context)
+        command = [sys.executable, str(overlay / "launch_scripts/train.py"),
+                   "--data-dir", str(context.output_dir / "native_data"),
+                   "--checkpoint-dir", str(context.output_dir / "checkpoints"),
+                   "--test-dataset", "", "--no-test-after-training",
+                   "--name", context.run_id, "--seed", str(context.config.get("seed", 0))]
+        hyper = dict(context.config.get("hyperparameters", {}))
+        initialization = context.config.get("initialization", "scratch")
+        if self.name == "alignbeat":
+            if isinstance(initialization, dict):
+                kind = initialization.get("kind")
+                checkpoint = initialization.get("checkpoint")
+                init_flag = {"encoder":"init_encoder_from", "full":"init_all_from"}.get(kind)
+                if not init_flag or not checkpoint:
+                    raise ValueError("AlignBeat initialization must use {kind: encoder|full, checkpoint: PATH}, or be 'scratch'")
+                if "init_encoder_from" in hyper or "init_all_from" in hyper:
+                    raise ValueError("set AlignBeat initialization either in initialization or hyperparameters, not both")
+                hyper[init_flag] = str(Path(checkpoint).expanduser().resolve())
+            elif initialization != "scratch":
+                raise ValueError("AlignBeat initialization must be 'scratch' or a checkpoint mapping")
+        elif self.name == "explore_this" and isinstance(initialization, dict):
+            checkpoint = initialization.get("checkpoint")
+            if initialization.get("kind") != "base_model" or not checkpoint:
+                raise ValueError("Explore This initialization must use {kind: base_model, checkpoint: PATH}")
+            if "base_model" in hyper: raise ValueError("duplicate Explore This base_model initialization")
+            hyper["base_model"] = str(Path(checkpoint).expanduser().resolve())
+        elif self.name == "beat_this" and initialization != "scratch":
+            raise ValueError("Beat This only supports scratch initialization; use resume_checkpoint to resume a Beat This run")
+        unexpected_top = set(context.config) - {"name", "hyperparameters", "seed", "initialization"}
+        top_conflicts = sorted(PARTITION_CONTROL_OVERRIDES & unexpected_top)
+        if top_conflicts:
+            raise ValueError(f"model settings override explicit partition membership: {top_conflicts}")
+        other_top = sorted(unexpected_top - PARTITION_CONTROL_OVERRIDES)
+        if other_top:
+            raise ValueError(f"unknown top-level model setting(s): {other_top}; put native options under hyperparameters")
+        conflict = sorted(PARTITION_CONTROL_OVERRIDES & set(hyper))
+        if conflict: raise ValueError(f"model hyperparameters override explicit partition membership: {conflict}")
+        options = self._native_option_names(overlay / "launch_scripts/train.py")
+        unknown = sorted(set(hyper) - set(options))
+        if unknown: raise ValueError(f"unknown {self.name} native hyperparameter(s): {unknown}")
+        for key, value in sorted(hyper.items()):
+            flag = "--" + options[key]
+            if isinstance(value, bool): command.append(flag if value else "--no-" + options[key])
+            elif isinstance(value, (list, tuple)): command.extend([flag, *map(str, value)])
+            elif value is None or isinstance(value, dict): raise ValueError(f"native hyperparameter {key} must be a scalar or list")
+            else: command.extend([flag, str(value)])
+        return command
+
+    @staticmethod
+    def _native_option_names(path: Path) -> set[str]:
+        source = path.read_text()
+        return {x.replace("-", "_"): x for x in re.findall(r'add_argument\(\s*["\']--([a-z0-9_-]+)', source)}
+
+    def execution_environment(self, context: RunContext) -> dict[str, str]:
+        overlay = context.output_dir / "native_overlay"
+        env = dict(os.environ)
+        env["PYTHONPATH"] = str(overlay) + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+        return env
+
+    def inference_command(self, context: RunContext, audio_path: str):
+        return ["python", "-m", f"{self.package_name}.cli", audio_path]
+
+    def collect_artifacts(self, context: RunContext):
+        return [str(context.output_dir / "native_data/beatlab_partition.json"),
+                str(context.output_dir / "provenance.json"), str(context.output_dir / "checkpoints")]
+
+
+class BeatThisAdapter(NativeBeatTrackingAdapter):
+    def __init__(self, repository="third-party/beat_this"):
+        super().__init__("beat_this", repository)
+
+
+class ExploreThisAdapter(NativeBeatTrackingAdapter):
+    def __init__(self, repository="third-party/explore_this"):
+        super().__init__("explore_this", repository)
+
+
+class AlignBeatAdapter(NativeBeatTrackingAdapter):
+    def __init__(self, repository="third-party/AlignBeat"):
+        super().__init__("alignbeat", repository)

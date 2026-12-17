@@ -1,38 +1,99 @@
-"""Deterministic swarm expansion and local dry-run/execution."""
-import hashlib, itertools, json, subprocess
+"""Deterministic planning, provenance and opt-in local execution."""
+from __future__ import annotations
+
+import hashlib
+import itertools
+import json
+import subprocess
 from pathlib import Path
+
 from beatlab.adapters.base import RunContext
-from beatlab.adapters.beat_this import BeatThisAdapter
+from beatlab.adapters.native import BeatThisAdapter, ExploreThisAdapter, AlignBeatAdapter
+from beatlab.datasets.registry import read_registry
+from beatlab.partitions.engine import load_manifest
 
-ADAPTERS = {"beat_this": BeatThisAdapter}
-REGISTERED_MODELS = {
-    "beat_this": {"status": "implemented", "adapter": "beatlab.adapters.beat_this.BeatThisAdapter"},
-    "explore_this": {"status": "registered_only", "adapter": None},
-    "alignbeat": {"status": "registered_only", "adapter": None, "initialization": ["scratch", "checkpoint"]},
-}
-REGISTERED_MODELS = {
-    "beat_this": {"status": "implemented", "adapter": "beatlab.adapters.beat_this.BeatThisAdapter"},
-    "explore_this": {"status": "registered_only", "adapter": None},
-    "alignbeat": {"status": "registered_only", "adapter": None, "initialization": ["scratch", "checkpoint"]},
-}
+ADAPTERS = {"beat_this": BeatThisAdapter, "explore_this": ExploreThisAdapter, "alignbeat": AlignBeatAdapter}
+REGISTERED_MODELS = {name: {"status":"implemented", "adapter":cls.__name__} for name, cls in ADAPTERS.items()}
 
-def expand(config):
-    runs=[]
+def sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+def current_parent_revision(project_root: Path) -> str:
+    return subprocess.check_output(["git", "-C", str(project_root), "rev-parse", "HEAD"], text=True).strip()
+
+def expand(config, *, manifest_contents=None, parent_revision="unknown", registry_sha256="unknown", upstream_revisions=None):
+    """Expand model x partition x seed; identity includes complete manifest."""
+    runs=[]; manifest_contents=manifest_contents or {}; upstream_revisions=upstream_revisions or {}
     for model, partition, seed in itertools.product(config["models"], config["partitions"], config.get("seeds", [0])):
-        resolved={"model":model["name"], "model_config":model, "partition":partition, "seed":seed,
-                  "gpu":config.get("gpu", True), "output_dir":config["output_dir"], "parent_revision":config.get("parent_revision", "unknown")}
-        digest=hashlib.sha256(json.dumps(resolved, sort_keys=True).encode()).hexdigest()[:12]
-        runs.append({"run_id":f"{model['name']}-{partition['name']}-s{seed}-{digest}", **resolved})
+        manifest=manifest_contents[partition["name"]]
+        resolved={"model":model["name"], "model_config":model, "partition":partition,
+                  "manifest":manifest, "manifest_sha256":manifest["sha256"], "seed":seed,
+                  "gpu":config.get("gpu",True), "output_dir":config["output_dir"],
+                  "parent_revision":parent_revision, "registry_sha256":registry_sha256,
+                  "upstream_revision":upstream_revisions.get(model["name"],"unknown")}
+        digest=sha256_bytes(json.dumps(resolved,sort_keys=True,separators=(",",":")).encode())[:12]
+        runs.append({"run_id":f"{model['name']}-{partition['name']}-s{seed}-{digest}",**resolved})
     return runs
 
-def plan_run(run, manifest, base_data_dir):
-    adapter_cls=ADAPTERS.get(run["model"])
-    if not adapter_cls: return {"run":run, "status":"registered_only", "reason":"adapter not implemented"}
-    out=Path(run["output_dir"])/run["run_id"]
-    ctx=RunContext(run["run_id"], Path(base_data_dir), out, manifest, {**run["model_config"], "seed":run["seed"]})
-    adapter=adapter_cls()
-    return {"run":run, "command":adapter.training_command(ctx), "requirements":adapter.environment_requirements(), "output_dir":str(out)}
+def prepare_run(run, records, registry_sha256: str, project_root: Path) -> dict:
+    model=run["model"]
+    if model not in ADAPTERS: raise ValueError(f"model has no adapter: {model}")
+    adapter=ADAPTERS[model]()
+    output_dir=(project_root/run["output_dir"]/run["run_id"]).resolve()
+    output_dir.mkdir(parents=True,exist_ok=True)
+    config={**run["model_config"],"seed":run["seed"]}
+    context=RunContext(run["run_id"],project_root,output_dir,run["manifest"],config,records)
+    native_data=adapter.prepare_data(context)
+    command=adapter.training_command(context)
+    revision=adapter.pinned_revision()
+    selected_ids=[rid for role in ("train","validation","test") for rid in run["manifest"]["recordings"][role]]
+    by_id={r.recording_id:r for r in records}
+    init=config.get("initialization","scratch")
+    init_checkpoints=[]
+    init_config=config.get("initialization")
+    if isinstance(init_config,dict) and init_config.get("checkpoint"):
+        init_path=Path(init_config["checkpoint"]).expanduser().resolve()
+        if not init_path.is_file(): raise FileNotFoundError(f"initialization checkpoint missing: {init_path}")
+        init_checkpoints.append({"argument":init_config.get("kind"),"path":str(init_path),"sha256":sha256_bytes(init_path.read_bytes())})
+    for key in ("resume_checkpoint","base_model","init_encoder_from","init_all_from"):
+        value=config.get("hyperparameters",{}).get(key)
+        if value:
+            path=Path(value).expanduser().resolve()
+            if not path.is_file(): raise FileNotFoundError(f"initialization checkpoint missing: {path}")
+            init_checkpoints.append({"argument":key,"path":str(path),"sha256":sha256_bytes(path.read_bytes())})
+    provenance={"schema":"beatlab.run-provenance.v1","run_id":run["run_id"],
+        "parent_repository_revision":run["parent_revision"],"upstream_model_revision":revision,
+        "annotation_collection_revisions":sorted({by_id[rid].annotation_version for rid in selected_ids}),
+        "registry_sha256":registry_sha256,"partition_manifest":run["manifest"],
+        "partition_manifest_sha256":run["manifest_sha256"],
+        "resolved_hyperparameters":config.get("hyperparameters",{}),"random_seed":run["seed"],
+        "initialization":init,"initialization_checkpoints":init_checkpoints,
+        "resolved_configuration":{"model":config,"partition_name":run["partition"]["name"],"gpu_required":run["gpu"]},
+        "native_training_command":command,"native_overlay_patch_version":"beatlab-native-paths-membership-no-test-v1",
+        "output_directory":str(output_dir),"native_data_directory":str(native_data),
+        "checkpoint_directory":str(output_dir/"checkpoints")}
+    prov=output_dir/"provenance.json"; prov.write_text(json.dumps(provenance,sort_keys=True,indent=2)+"\n")
+    return {"run":run,"command":command,"requirements":adapter.environment_requirements(),
+        "output_dir":str(output_dir),"provenance":str(prov),"adapter":adapter.name,
+        "native_data":str(native_data),"environment":adapter.execution_environment(context)}
 
-def execute(plan, dry_run=True):
-    if dry_run: return 0
-    return subprocess.run(plan["command"], check=False).returncode
+def prepare_swarm(config, registry_path: str | Path, project_root: Path) -> list[dict]:
+    registry_path=Path(registry_path)
+    if not registry_path.is_absolute(): registry_path=project_root/registry_path
+    registry_sha=sha256_bytes(registry_path.read_bytes())
+    records=read_registry(registry_path)
+    if not records: raise ValueError("dataset registry is empty")
+    manifests={}
+    for part in config["partitions"]:
+        path=Path(part["manifest"])
+        if not path.is_absolute(): path=project_root/path
+        manifests[part["name"]]=load_manifest(path,records)
+    parent=current_parent_revision(project_root)
+    upstream={m["name"]:ADAPTERS[m["name"]]().pinned_revision() for m in config["models"]}
+    runs=expand(config,manifest_contents=manifests,parent_revision=parent,
+                registry_sha256=registry_sha,upstream_revisions=upstream)
+    return [prepare_run(run,records,registry_sha,project_root) for run in runs]
+
+def execute(plan, execute_requested=False, project_root: Path | None=None):
+    if not execute_requested:return 0
+    return subprocess.run(plan["command"],cwd=project_root,env=plan["environment"],check=False).returncode

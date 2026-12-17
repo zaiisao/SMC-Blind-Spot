@@ -17,6 +17,9 @@ def create_partition(records: Iterable[Recording], *, train=None, validation=Non
     if folds is not None:
         allowed = {i for i in allowed if by_id[i].original_fold in set(folds)}
     supplied = {"train": train, "validation": validation, "test": test}
+    for role, values in supplied.items():
+        if values is not None and len(values) != len(set(values)):
+            raise ValueError(f"duplicate recording IDs in explicit {role} membership")
     membership = {role: set(values or ()) for role, values in supplied.items()}
     if any(values is not None for values in supplied.values()):
         if any(not part <= allowed for part in membership.values()): raise ValueError("partition contains excluded or unknown recordings")
@@ -27,7 +30,7 @@ def create_partition(records: Iterable[Recording], *, train=None, validation=Non
         if group_aware:
             groups = {}
             for rid in sorted(allowed):
-                group = by_id[rid].grouping.get("group", by_id[rid].identity)
+                group = by_id[rid].grouping.get("group", rid)
                 groups.setdefault(group, []).append(rid)
             units = list(groups.values())
             rng.shuffle(units)
@@ -56,7 +59,16 @@ def create_partition(records: Iterable[Recording], *, train=None, validation=Non
                 offset += sizes[role]
     check_disjoint(membership)
     resolved = {role: sorted(membership[role]) for role in ROLES}
+    if group_aware:
+        groups = {}
+        for role in ROLES:
+            for rid in resolved[role]:
+                group = by_id[rid].grouping.get("group", rid)
+                groups.setdefault(group, set()).add(role)
+        leaked = sorted(group for group, roles in groups.items() if len(roles) > 1)
+        if leaked: raise ValueError(f"groups cross partition roles: {leaked[:10]}")
     return {"schema":"beatlab.partition.v1", "name":name, "seed":seed,
+            "group_aware":group_aware,
             "recordings":resolved, "counts":{r:dict(Counter(by_id[i].dataset_id for i in resolved[r])) for r in ROLES}}
 
 def check_disjoint(membership):
@@ -70,3 +82,36 @@ def save_manifest(manifest, path):
     canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
     payload["sha256"] = hashlib.sha256(canonical.encode()).hexdigest()
     Path(path).write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n")
+
+def load_manifest(path, records=None):
+    payload = json.loads(Path(path).read_text())
+    digest = payload.pop("sha256", None)
+    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+    actual = hashlib.sha256(canonical.encode()).hexdigest()
+    if not digest or digest != actual:
+        raise ValueError(f"partition manifest hash mismatch: expected {digest}, got {actual}")
+    if payload.get("schema") != "beatlab.partition.v1":
+        raise ValueError("unsupported partition manifest schema")
+    members = payload.get("recordings", {})
+    if set(members) != set(ROLES): raise ValueError("manifest must contain train, validation and test")
+    check_disjoint(members)
+    for role, ids in members.items():
+        if len(ids) != len(set(ids)): raise ValueError(f"duplicate recording IDs in manifest role {role}")
+    if records is not None:
+        known = {r.recording_id:r for r in records}
+        all_ids = [rid for role in ROLES for rid in members[role]]
+        missing = sorted(set(all_ids) - set(known))
+        if missing: raise ValueError(f"manifest references unknown recording IDs: {missing[:10]}")
+        if payload.get("group_aware"):
+            group_roles = {}
+            for role in ROLES:
+                for rid in members[role]:
+                    group = known[rid].grouping.get("group", rid)
+                    group_roles.setdefault(group, set()).add(role)
+            leaked = sorted(g for g, roles in group_roles.items() if len(roles)>1)
+            if leaked: raise ValueError(f"groups cross partition roles: {leaked[:10]}")
+        expected_counts = {role: dict(Counter(known[rid].dataset_id for rid in members[role])) for role in ROLES}
+        if payload.get("counts") != expected_counts:
+            raise ValueError("manifest dataset counts do not match its recording membership")
+    payload["sha256"] = digest
+    return payload

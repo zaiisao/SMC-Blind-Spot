@@ -21,6 +21,7 @@ class Recording:
     annotation_provenance: str
     annotation_version: str
     identity: str
+    annotation_path: str | None = None
     grouping: dict[str, str] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -65,7 +66,7 @@ class BeatThisImporter:
                         positions.append(int(float(cols[1])))
                 stem = ann_path.stem
                 audio = self._asset_path(self.audio_root, dataset, stem)
-                feature = self._asset_path(self.feature_root, dataset, stem)
+                feature = self._feature_path(self.feature_root, dataset, stem)
                 has_db = bool(info.get("has_downbeats", False))
                 records.append(Recording(
                     recording_id=f"{dataset}/{stem}", dataset_id=dataset,
@@ -78,6 +79,7 @@ class BeatThisImporter:
                     original_fold=folds.get(stem),
                     annotation_provenance=f"{self.collection_id}:{dataset}/{stem}",
                     annotation_version=self.revision, identity=stem,
+                    annotation_path=str(ann_path.resolve()),
                     grouping={"dataset": dataset},
                 ))
         return records
@@ -89,8 +91,21 @@ class BeatThisImporter:
         for suffix in (".wav", ".mp3", ".flac", ".npy", ".npz"):
             path = root / dataset / f"{stem}{suffix}"
             if path.exists():
-                return path
-        return root / dataset / stem
+                return path.resolve()
+        return None
+
+    @staticmethod
+    def _feature_path(root: Path | None, dataset: str, stem: str) -> Path | None:
+        if root is None:
+            return None
+        archive = root / f"{dataset}.npz"
+        if archive.exists():
+            return archive.resolve()
+        for suffix in (".npy", ".npz"):
+            path = root / dataset / stem / f"track{suffix}"
+            if path.exists():
+                return path.resolve()
+        return (root / dataset / stem / "track.npy").resolve()
 
 
 def write_registry(records: Iterable[Recording], path: str | Path) -> None:
@@ -98,12 +113,22 @@ def write_registry(records: Iterable[Recording], path: str | Path) -> None:
 
 
 def read_registry(path: str | Path) -> list[Recording]:
+    registry_path = Path(path).resolve()
     records = []
-    for line in Path(path).read_text().splitlines():
+    for line in registry_path.read_text().splitlines():
         if line.strip():
             row = json.loads(line)
+            for field_name in ("audio_path", "feature_path", "annotation_path"):
+                asset = row.get(field_name)
+                if asset and not Path(asset).is_absolute():
+                    row[field_name] = str((registry_path.parent / asset).resolve())
             row["beat_times"] = tuple(row["beat_times"])
             row["downbeat_times"] = None if row["downbeat_times"] is None else tuple(row["downbeat_times"])
             row["beat_positions"] = None if row["beat_positions"] is None else tuple(row["beat_positions"])
             records.append(Recording(**row))
+    ids = [r.recording_id for r in records]
+    from collections import Counter
+    duplicates = sorted(rid for rid, count in Counter(ids).items() if count > 1)
+    if duplicates:
+        raise ValueError(f"duplicate recording IDs in registry: {duplicates[:10]}")
     return records

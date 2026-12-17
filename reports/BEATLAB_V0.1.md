@@ -1,19 +1,68 @@
-# BeatLab v0.1 implementation report
+# BeatLab v0.1 implementation and verification report
 
-## Implemented
+## Repository and submodule state
 
-- JSONL canonical recording registry and Beat This annotation importer. Times are retained as parsed floating point seconds; missing downbeats are represented by `null` plus an explicit availability flag.
-- Deterministic explicit partition generation with inclusion/exclusion, original fold selection, seeded splits, custom lists, optional group splitting, disjointness validation, dataset counts, and a SHA-256 sealed portable manifest.
-- Feature provenance registry that records representation and preprocessing without converting incompatible features.
-- Adapter protocol and Beat This adapter that exports selected train/validation data into Beat This's native directory layout and invokes the native `launch_scripts/train.py` using `--data-dir`.
-- Deterministic swarm expansion and command planning, a local execution hook, CLI, example YAML files, and tests.
+The requested `third-party/` convention is retained. Explore This and AlignBeat
+are now pinned submodules. All revisions and the observed pre-existing dirty
+submodule worktrees are listed in [UPSTREAM_REVISIONS.md](../external/UPSTREAM_REVISIONS.md).
+Beat This source is built from the parent-pinned object, not the dirty working
+tree. No existing research files or upstream submodule changes were discarded.
 
-## Upstream behavior and changes
+## Beat This integration
 
-The inspected Beat This data module scans the supplied annotation directory and reads native `single.split` or `8-folds.split` files. Its training entry point passes `test_dataset="gtzan"`, then calls `trainer.test` after fitting. The adapter therefore uses a generated isolated `--data-dir`, puts only train/validation annotations in it, translates validation into the native `val` label, and retains explicit test membership in a BeatLab sidecar manifest. This avoids reserved SMC/GTZAN model selection and automatic test behavior. Upstream source was not modified.
+The clean parent-pinned Beat This trainer has no arbitrary data-root or
+checkpoint-directory options, hardcodes GTZAN as the held-out dataset, and
+always calls `trainer.test` after fitting. BeatLab generates an isolated
+runtime overlay from that exact Git object and applies the versioned
+`beatlab-native-paths-membership-no-test-v1` adaptation. It adds CLI options for
+data and checkpoint directories, makes the native held-out dataset configurable,
+and gates post-fit testing behind a Boolean option. BeatLab passes an empty
+held-out dataset and disables post-fit testing. The `PLBeatThis`, native
+`BeatDataModule`, losses, targets, optimizer, and training loop remain upstream
+implementations; no upstream worktree is patched.
 
-Native single-split training needs actual compatible spectrograms. Feature symlinks are made when available. Precomputed augmentation layouts and files are not synthesized; the adapter disables augmentations in generated commands pending complete native cache export. Native training semantics remain in charge of preprocessing targets, model, loss and optimizer.
+The adapter writes deterministic native annotation directories and `single.split`
+files from the explicit manifest. Only train and validation members enter the
+native training tree; explicit test IDs remain in the manifest and provenance.
+Annotation and feature links are resolved from the registry. NPY per-recording
+layouts and native uncompressed NPZ bundles are supported. Native tempo and
+pitch augmentation defaults remain enabled unless overridden in model
+hyperparameters. The adapter checks every required precomputed variant before
+writing a run; missing variants fail with the recording and missing filenames.
+Online mask augmentation remains controlled by the untouched native default.
 
-## Not completed / unverified
+## Connected pipeline and provenance
 
-Explore This and AlignBeat could not be fetched or inspected, so they are declared as registered-only in configuration; no behavior is claimed. AlignBeat scratch initialization remains an integration requirement. The new requested submodule layout/pins are not present because network access failed. Branch creation, commit, and push were blocked because `.git` is read-only in this sandbox; the requested branch `feature/beatlab` is therefore not active. Existing research changes were left untouched.
+Planning verifies registry uniqueness, manifest SHA-256, recording membership,
+role disjointness, counts, and group isolation where requested. It resolves the
+annotation and feature assets for train/validation members, validates native
+feature availability, prepares an idempotent native tree, generates an isolated
+upstream source overlay, resolves a native command, and writes `provenance.json`.
+Run IDs include complete manifest contents, registry digest, upstream and parent
+revisions, model configuration, partition, and seed. Commands execute only with
+`beatlab swarm run ... --execute`.
+
+## Explore This and AlignBeat
+
+Both adapters now use the shared data/provenance/runtime integration while
+invoking their own pinned native training scripts. AlignBeat scratch
+initialization is the default; checkpoint initialization supports its native
+encoder or full-model loading flags. The pinned Beat This, Explore This, and
+AlignBeat preprocessing modules have identical SHA-256 `5aaeefa811c2fd1340c8a45233af4c2e814720b65c2124e59e78538fed03b3bc`, supporting the shared feature-layout adapter. This verifies source identity for preprocessing, not successful full training for these architectures.
+
+## Verification
+
+`python3 -m unittest -v tests/test_beatlab.py`: 11 tests passed, 1 skipped.
+Covered importer precision and missing downbeats, registry path resolution and
+duplicate rejection, actual SMC/GTZAN partition exclusions, partition
+disjointness/group checks/hash integrity, Beat This native data membership,
+repeat preparation, missing augmentation feature rejection, augmentation
+defaults, native command argument compatibility and test suppression, and full
+pipeline provenance/run identity/output separation. Generated native overlays
+for all three models from their pinned commits and verified their added CLI
+arguments and Python syntax.
+
+The actual upstream `BeatDataModule` parity test is present but skipped here:
+the active Python environment lacks Torch, NumPy, and PyTorch Lightning. No GPU
+training was started. Full trainer execution, checkpoint loading, and inference
+remain unverified in an environment with the upstream dependencies and datasets.

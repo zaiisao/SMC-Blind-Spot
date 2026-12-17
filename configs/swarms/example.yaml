@@ -7,6 +7,15 @@ models:
     hyperparameters:
       max_epochs: 2
       batch_size: 2
+  - name: explore_this
+    hyperparameters:
+      max_epochs: 2
+      batch_size: 2
+  - name: alignbeat
+    initialization: scratch
+    hyperparameters:
+      max_epochs: 2
+      batch_size: 2
 partitions:
   - name: example
     manifest: experiments/partitions/example.json
