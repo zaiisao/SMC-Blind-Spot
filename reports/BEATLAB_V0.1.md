@@ -52,17 +52,8 @@ AlignBeat preprocessing modules have identical SHA-256 `5aaeefa811c2fd1340c8a452
 
 ## Verification
 
-`python3 -m unittest -v tests/test_beatlab.py`: 11 tests passed, 1 skipped.
-Covered importer precision and missing downbeats, registry path resolution and
-duplicate rejection, actual SMC/GTZAN partition exclusions, partition
-disjointness/group checks/hash integrity, Beat This native data membership,
-repeat preparation, missing augmentation feature rejection, augmentation
-defaults, native command argument compatibility and test suppression, and full
-pipeline provenance/run identity/output separation. Generated native overlays
-for all three models from their pinned commits and verified their added CLI
-arguments and Python syntax.
-
-The actual upstream `BeatDataModule` parity test is present but skipped here:
-the active Python environment lacks Torch, NumPy, and PyTorch Lightning. No GPU
-training was started. Full trainer execution, checkpoint loading, and inference
-remain unverified in an environment with the upstream dependencies and datasets.
+Runtime checks, exact command output, and dependency limitations are recorded in
+[BEATLAB_RUNTIME_VALIDATION.md](BEATLAB_RUNTIME_VALIDATION.md). The actual
+upstream `BeatDataModule` parity test is present but skipped when native
+dependencies are unavailable. Full trainer execution, checkpoint loading, and
+inference remain unverified until run in the project's supported environment.
