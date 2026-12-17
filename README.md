@@ -181,3 +181,7 @@ Planning loads and hash-checks the registry and manifest, resolves annotation an
 Run `python3 -m unittest tests.test_beatlab -v`. The actual native data module check runs when Torch, NumPy and PyTorch Lightning are installed.
 
 For an empirical native one-batch gradient check, use the per-model interpreters and overlays configured in [environments/research.yaml](environments/research.yaml), then run [`scripts/beatlab/native_gradient_smoke.py`](scripts/beatlab/native_gradient_smoke.py). Results are recorded in [reports/BEATLAB_NATIVE_GPU_VALIDATION.md](reports/BEATLAB_NATIVE_GPU_VALIDATION.md).
+
+For a persistent local GPU queue, use `beatlab queue run CONFIG --registry REGISTRY --gpu-pool 0,1 --execute`. Each GPU runs at most one queued model process at a time. Queue state defaults to `queue-state.json` under the configured output directory; inspect it with `beatlab queue status --state-file PATH`. Retry failed jobs with the same state file and `--resume`; successful jobs remain complete and the original prepared commands are reused. A state containing `running` jobs is rejected on resume so an interrupted scheduler cannot silently duplicate training.
+
+The one-epoch native execution results and queue behavior are documented in [reports/BEATLAB_E2E_QUEUE_VALIDATION.md](reports/BEATLAB_E2E_QUEUE_VALIDATION.md).

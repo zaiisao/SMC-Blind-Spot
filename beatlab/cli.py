@@ -8,6 +8,7 @@ import yaml
 
 from beatlab.datasets.registry import BeatThisImporter, read_registry, write_registry
 from beatlab.partitions.engine import create_partition, load_manifest, save_manifest
+from beatlab.scheduler.queue import queue_status, run_queue
 from beatlab.scheduler.swarm import prepare_swarm
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -30,6 +31,15 @@ def main(argv=None):
     for action in ("plan","run"):
         sp=swarm.add_parser(action); sp.add_argument("config"); sp.add_argument("--registry",required=True)
         sp.add_argument("--execute",action="store_true",help="execute native training commands; otherwise only prepare and print")
+    queue=commands.add_parser("queue").add_subparsers(dest="action",required=True)
+    qrun=queue.add_parser("run",help="execute prepared runs concurrently across a local GPU pool")
+    qrun.add_argument("config"); qrun.add_argument("--registry",required=True)
+    qrun.add_argument("--gpu-pool",help="comma-separated device IDs, for example 0,1")
+    qrun.add_argument("--state-file",help="persistent queue state JSON (defaults below output_dir)")
+    qrun.add_argument("--resume",action="store_true",help="keep succeeded jobs and retry failed jobs")
+    qrun.add_argument("--execute",action="store_true",help="required confirmation to launch queued training jobs")
+    qstatus=queue.add_parser("status",help="show persisted queue status")
+    qstatus.add_argument("--state-file",required=True)
     args=parser.parse_args(argv)
     if args.command=="dataset" and args.action=="import":
         assets={}
@@ -55,6 +65,9 @@ def main(argv=None):
     if args.command=="partition":
         records=read_registry(args.registry) if args.registry else None
         print(json.dumps(load_manifest(args.manifest,records),indent=2)); return 0
+    if args.command=="queue" and args.action=="status":
+        print(json.dumps(queue_status(args.state_file),indent=2))
+        return 0
     config=yaml.safe_load(Path(args.config).read_text())
     environment_config=config.pop("environment_config",None)
     if environment_config:
@@ -62,7 +75,19 @@ def main(argv=None):
         if not env_path.is_absolute(): env_path=PROJECT_ROOT/env_path
         env_data=yaml.safe_load(env_path.read_text())
         config["environments"]=env_data["models"]
-    plans=prepare_swarm(config,args.registry,PROJECT_ROOT)
+    plans=[] if args.command=="queue" and args.resume else prepare_swarm(config,args.registry,PROJECT_ROOT)
+    if args.command=="queue":
+        if not args.execute:
+            raise SystemExit("queue run only schedules work with explicit --execute")
+        pool_arg=args.gpu_pool or config.get("gpu_pool")
+        if isinstance(pool_arg,str): pool=[x.strip() for x in pool_arg.split(",") if x.strip()]
+        elif isinstance(pool_arg,list): pool=[str(x) for x in pool_arg]
+        else: pool=["0"]
+        state_file=Path(args.state_file) if args.state_file else Path(config["output_dir"])/"queue-state.json"
+        if not state_file.is_absolute(): state_file=PROJECT_ROOT/state_file
+        result=run_queue(plans,state_file,pool,PROJECT_ROOT,resume=args.resume)
+        print(json.dumps(result,indent=2))
+        return 1 if result["counts"]["failed"] else 0
     for plan in plans:
         print(json.dumps({k:v for k,v in plan.items() if k!="environment"},indent=2))
         if args.action=="run" and args.execute:
