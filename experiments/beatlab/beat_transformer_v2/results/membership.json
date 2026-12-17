@@ -1,0 +1,17 @@
+{
+  "recordings": {
+    "test": [],
+    "train": [
+      "asap/Bach_Fugue_bwv_846_Shi05M",
+      "simac/simac_Bernstein_conducts_Stravinsky_23-The_jovial_merchant_with_two_gypsy_girls"
+    ],
+    "validation": [
+      "candombe/zavala.muniz.2014_54"
+    ]
+  },
+  "slot_roles": [
+    "test",
+    "validation",
+    "train"
+  ]
+}

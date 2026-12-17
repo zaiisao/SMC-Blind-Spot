@@ -22,7 +22,7 @@ class BeatTransformerAdapterTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp); rec = record("fixture/one")
             output = root / "fixture__one/demixed.npy"
-            atomic_save_feature(output, np.ones((32, 5, 128), np.float32), {"source": "fixture"})
+            atomic_save_feature(output, np.ones((32, 5, 128), np.float32), {"source": "fixture", "cache_profile": "production", "cache_identity": "fixture-id"})
             rows = inventory([rec], root, [])
             self.assertEqual(rows[0]["preferred_source"], "verified_native_features")
             meta = json.loads(output.with_suffix(".json").read_text())
@@ -38,14 +38,39 @@ class BeatTransformerAdapterTests(unittest.TestCase):
             with self.assertRaises(FileNotFoundError):
                 BeatTransformerAdapter().prepare_data(ctx)
 
-    def test_controlled_runs_reject_smc_and_gtzan(self):
+    def test_exclusions_are_partition_policy_not_adapter_blacklist(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp); rec = record("smc/one", dataset="smc")
+            cache = root / "cache/smc__one/demixed.npy"
+            atomic_save_feature(cache, np.ones((32, 5, 128), np.float32), {"source": "fixture", "cache_profile": "production", "cache_identity": "fixture-id"})
             ctx = RunContext("r", root, root / "run", {"recordings": {"train": [rec.recording_id], "validation": [], "test": []}},
                              {"feature_cache": str(root / "cache")}, [rec])
             ctx.output_dir.mkdir()
-            with self.assertRaisesRegex(ValueError, "exclude SMC and GTZAN"):
+            self.assertTrue(BeatTransformerAdapter().prepare_data(ctx).is_dir())
+            ctx.output_dir = root / "excluded"; ctx.output_dir.mkdir()
+            ctx.partition["policy"] = {"exclude_datasets": ["smc"]}
+            with self.assertRaisesRegex(ValueError, "declared excluded-dataset policy"):
                 BeatTransformerAdapter().prepare_data(ctx)
+
+    def test_native_npz_is_converted_once_to_shared_recording_cache(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp); rec = record("fixture/one", feature=str(root / "native.npz"))
+            native = np.arange(16 * 5 * 128, dtype=np.float32).reshape(16, 5, 128)
+            np.savez_compressed(rec.feature_path, **{"one/track": native})
+            ctx = RunContext("r", root, root / "run", {"recordings": {"train": [rec.recording_id], "validation": [], "test": []}},
+                             {"feature_cache": str(root / "cache")}, [rec])
+            ctx.output_dir.mkdir()
+            data_dir = BeatTransformerAdapter().prepare_data(ctx)
+            path = root / "cache/fixture__one/demixed.npy"
+            self.assertTrue(path.is_file())
+            row = json.loads((data_dir / "recordings.json").read_text())[rec.recording_id]
+            self.assertEqual(row["feature_path"], str(path.resolve()))
+            loaded = np.load(row["feature_path"], mmap_mode="r", allow_pickle=False)
+            self.assertIsInstance(loaded, np.memmap)
+            np.testing.assert_array_equal(loaded, native)
+            mtime = path.stat().st_mtime_ns
+            BeatTransformerAdapter().prepare_data(ctx)
+            self.assertEqual(path.stat().st_mtime_ns, mtime)
 
 
 if __name__ == "__main__":

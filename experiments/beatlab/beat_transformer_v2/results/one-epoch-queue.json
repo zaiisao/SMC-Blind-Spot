@@ -1,0 +1,109 @@
+{
+  "created_at": "2026-12-17T17:29:10+00:00",
+  "gpu_pool": [
+    "0"
+  ],
+  "jobs": [
+    {
+      "attempts": 1,
+      "failure": null,
+      "finished_at": "2026-12-17T17:29:16+00:00",
+      "gpu": "0",
+      "log": "/tmp/beatlab_bt_v2_dedicated_runs/beat_transformer-beat-transformer-mixed-source-smoke-s33855-88e50c218b03/logs/queue.log",
+      "model": "beat_transformer",
+      "plan": {
+        "adapter": "beat_transformer",
+        "command": [
+          "/home/sogang/mnt/db_2/anaconda3/envs/beatlab-beat-transformer/bin/python",
+          "/tmp/beatlab_bt_v2_dedicated_runs/beat_transformer-beat-transformer-mixed-source-smoke-s33855-88e50c218b03/native_overlay/code/train.py",
+          "0",
+          "0",
+          "0"
+        ],
+        "native_data": "/tmp/beatlab_bt_v2_dedicated_runs/beat_transformer-beat-transformer-mixed-source-smoke-s33855-88e50c218b03/native_data",
+        "output_dir": "/tmp/beatlab_bt_v2_dedicated_runs/beat_transformer-beat-transformer-mixed-source-smoke-s33855-88e50c218b03",
+        "provenance": "/tmp/beatlab_bt_v2_dedicated_runs/beat_transformer-beat-transformer-mixed-source-smoke-s33855-88e50c218b03/provenance.json",
+        "requirements": {
+          "gpu": "cuda",
+          "native_repository": "/home/sogang/jaehoon/Analyze-SMC/third-party/Beat-Transformer",
+          "python": "/home/sogang/mnt/db_2/anaconda3/envs/beatlab-beat-transformer/bin/python"
+        },
+        "run": {
+          "gpu": true,
+          "manifest": {
+            "counts": {
+              "test": {},
+              "train": {
+                "asap": 1,
+                "simac": 1
+              },
+              "validation": {
+                "candombe": 1
+              }
+            },
+            "group_aware": false,
+            "name": "beat-transformer-mixed-source-smoke",
+            "policy": {
+              "exclude_datasets": [
+                "smc",
+                "gtzan"
+              ],
+              "purpose": "controlled smoke validation"
+            },
+            "recordings": {
+              "test": [],
+              "train": [
+                "asap/Bach_Fugue_bwv_846_Shi05M",
+                "simac/simac_Bernstein_conducts_Stravinsky_23-The_jovial_merchant_with_two_gypsy_girls"
+              ],
+              "validation": [
+                "candombe/zavala.muniz.2014_54"
+              ]
+            },
+            "schema": "beatlab.partition.v1",
+            "seed": 33855,
+            "sha256": "ec08561180e2cee0197a82e3aaca233aba7b53c913a72eedf86db71404477fb2"
+          },
+          "manifest_sha256": "ec08561180e2cee0197a82e3aaca233aba7b53c913a72eedf86db71404477fb2",
+          "model": "beat_transformer",
+          "model_config": {
+            "feature_cache": "/disk1/jaehoon/beat_transformer_cache",
+            "hyperparameters": {
+              "attn_len": 2,
+              "batch_size": 1,
+              "d_hid": 64,
+              "dmodel": 32,
+              "dropout": 0.1,
+              "epochs": 1,
+              "learning_rate": 0.001,
+              "nhead": 4,
+              "nlayers": 1,
+              "sample_seconds": 180
+            },
+            "name": "beat_transformer",
+            "python_executable": "/home/sogang/mnt/db_2/anaconda3/envs/beatlab-beat-transformer/bin/python"
+          },
+          "output_dir": "/tmp/beatlab_bt_v2_dedicated_runs",
+          "parent_revision": "33855e5be7a1579e1717b38ae800df7b612c3c33",
+          "partition": {
+            "manifest": "experiments/beatlab/beat_transformer_v2/smoke-partition.json",
+            "name": "beat-transformer-mixed-source-smoke"
+          },
+          "registry_sha256": "57855c669518290643ac662039690af2c74c614220501f2c98150b8906592dfb",
+          "run_id": "beat_transformer-beat-transformer-mixed-source-smoke-s33855-88e50c218b03",
+          "seed": 33855,
+          "upstream_revision": "063667fc9e4e11507f9d76dc1154d9db953a85eb"
+        },
+        "runtime_pythonpath": [
+          "/tmp/beatlab_bt_v2_dedicated_runs/beat_transformer-beat-transformer-mixed-source-smoke-s33855-88e50c218b03/native_overlay/code"
+        ]
+      },
+      "returncode": 0,
+      "run_id": "beat_transformer-beat-transformer-mixed-source-smoke-s33855-88e50c218b03",
+      "started_at": "2026-12-17T17:29:10+00:00",
+      "status": "succeeded"
+    }
+  ],
+  "schema": "beatlab.queue.v2",
+  "updated_at": "2026-12-17T17:29:16+00:00"
+}

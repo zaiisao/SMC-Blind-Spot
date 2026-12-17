@@ -1,0 +1,56 @@
+{
+  "upstream_revision": "063667fc9e4e11507f9d76dc1154d9db953a85eb",
+  "upstream_train_function_ast_identical": true,
+  "native_train_and_evaluate_used": true,
+  "evaluate_patch": "only skips native downbeat DBN decoding when every target is masked",
+  "native_optimizer": "Torch RAdam wrapped by native Lookahead (k=5, alpha=0.5)",
+  "native_losses": [
+    "BCEWithLogitsLoss(reduction=none)",
+    "BCELoss(reduction=none)"
+  ],
+  "native_lr_scheduler": "ReduceLROnPlateau; upstream policy unchanged",
+  "tempo_edge_cases": [
+    {
+      "beat_count": 0,
+      "tempo_target": [
+        -1.0
+      ]
+    },
+    {
+      "beat_count": 1,
+      "tempo_target": [
+        -1.0
+      ]
+    }
+  ],
+  "augmentation": "native stem-mix retained; only native entropy reseed removed so per-epoch BeatLab seed governs NumPy augmentation",
+  "partition_policy": {
+    "exclude_datasets": [
+      "smc",
+      "gtzan"
+    ],
+    "adapter_hardcoded_exclusions": false
+  },
+  "mixed_feature_membership": {
+    "asap/Bach_Fugue_bwv_846_Shi05M": "Beat This spectrogram reconstruction, seed 1729, Griffin-Lim 64, mel inverse 80",
+    "simac/simac_Bernstein_conducts_Stravinsky_23-The_jovial_merchant_with_two_gypsy_girls": "Beat This spectrogram reconstruction, seed 1729, Griffin-Lim 64, mel inverse 80",
+    "candombe/zavala.muniz.2014_54": "original audio"
+  },
+  "native_loader_membership_parity": "passed in queued runs: exact train and validation recording-key equality checked before native train loop",
+  "queued_epochs": {
+    "epoch_1": "succeeded on GPU 0",
+    "epoch_2_checkpoint_continuation": "succeeded on GPU 0"
+  },
+  "native_checkpoint_inference": {
+    "device": "cuda:0",
+    "feature_shape": [
+      6224,
+      5,
+      128
+    ],
+    "beat_count": 367,
+    "downbeat_count": 367
+  },
+  "pytest_targeted": "6 passed",
+  "pytest_full_suite": "12 collection errors from unrelated AlignBeat / Beat This submodule test import layout; BeatLab scoped tests pass"
+}

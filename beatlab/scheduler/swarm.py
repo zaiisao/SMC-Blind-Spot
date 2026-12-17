@@ -64,6 +64,11 @@ def prepare_run(run, records, registry_sha256: str, project_root: Path) -> dict:
         init_path=Path(init_config["checkpoint"]).expanduser().resolve()
         if not init_path.is_file(): raise FileNotFoundError(f"initialization checkpoint missing: {init_path}")
         init_checkpoints.append({"argument":init_config.get("kind"),"path":str(init_path),"sha256":sha256_bytes(init_path.read_bytes())})
+    resume_path=config.get("resume_checkpoint")
+    if resume_path:
+        resume_path=Path(resume_path).expanduser().resolve()
+        if not resume_path.is_file():raise FileNotFoundError(f"resume checkpoint missing: {resume_path}")
+        init_checkpoints.append({"argument":"resume_checkpoint","path":str(resume_path),"sha256":sha256_bytes(resume_path.read_bytes())})
     for key in ("resume_checkpoint","base_model","init_encoder_from","init_all_from"):
         value=config.get("hyperparameters",{}).get(key)
         if value:
@@ -93,8 +98,10 @@ def prepare_run(run, records, registry_sha256: str, project_root: Path) -> dict:
     plan={"run":run,"command":command,"requirements":adapter.environment_requirements(),
         "output_dir":str(output_dir),"provenance":str(prov),"adapter":adapter.name,
         "native_data":str(native_data),"environment":adapter.execution_environment(context)}
-    if model == "beat_transformer" and config.get("compatibility_overlay"):
-        plan["runtime_pythonpath"]=[str(config["compatibility_overlay"])]
+    if model == "beat_transformer":
+        plan["runtime_pythonpath"]=[str(output_dir/"native_overlay/code")]
+        if config.get("compatibility_overlay"):
+            plan["runtime_pythonpath"].append(str(config["compatibility_overlay"]))
     return plan
 
 def prepare_swarm(config, registry_path: str | Path, project_root: Path) -> list[dict]:

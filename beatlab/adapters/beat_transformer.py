@@ -12,17 +12,16 @@ import tempfile
 from pathlib import Path
 
 from beatlab.adapters.base import RunContext
-from beatlab.features.beat_transformer import EXCLUDED_DATASETS, safe_id
+from beatlab.features.beat_transformer import safe_id
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 REPOSITORY = PROJECT_ROOT / "third-party/Beat-Transformer"
-PATCH_VERSION = "beatlab-explicit-membership-native-targets-seeded-augment-v1"
+PATCH_VERSION = "beatlab-upstream-loop-explicit-mmap-membership-seeded-v6"
 
 
 def _overlay_sources() -> dict[str, str]:
     return {
         "beatlab_data.py": _DATA_MODULE,
-        "train.py": _TRAIN_MODULE,
     }
 
 
@@ -47,7 +46,16 @@ class BeatTransformerAdapter:
             raise FileNotFoundError(f"configured Beat Transformer Python missing or not executable: {path}")
         return path
 
+    @staticmethod
+    def environment_check(python: str | Path) -> dict:
+        code = "import collections,collections.abc,numpy as np; [setattr(collections,n,getattr(collections.abc,n)) for n in ('MutableSequence','Mapping','MutableMapping','Sequence') if not hasattr(collections,n)]; [setattr(np,n,v) for n,v in (('float',float),('int',int),('complex',complex),('bool',bool)) if n not in np.__dict__]; import torch,librosa,madmom; print(np.__version__,torch.__version__,librosa.__version__,madmom.__version__,torch.cuda.is_available())"
+        out = subprocess.check_output([str(python), "-c", code], text=True).strip().split()
+        if len(out) != 5 or out[-1] != "True":
+            raise RuntimeError(f"Beat Transformer environment requires NumPy/Torch/librosa/madmom and CUDA; got {out}")
+        return dict(zip(("numpy", "torch", "librosa", "madmom", "cuda"), out))
+
     def prepare_data(self, context: RunContext) -> Path:
+        import numpy as np
         if not context.records:
             raise ValueError("Beat Transformer requires registry records")
         by_id = {record.recording_id: record for record in context.records}
@@ -56,9 +64,10 @@ class BeatTransformerAdapter:
         missing = sorted(set(ids) - set(by_id))
         if missing:
             raise ValueError(f"partition references unknown recording IDs: {missing[:10]}")
-        excluded = sorted(rid for rid in ids if by_id[rid].dataset_id in EXCLUDED_DATASETS)
-        if excluded:
-            raise ValueError(f"controlled Beat Transformer runs exclude SMC and GTZAN: {excluded[:10]}")
+        excluded_by_policy = set(context.partition.get("policy", {}).get("exclude_datasets", []))
+        policy_violations = sorted(rid for rid in ids if by_id[rid].dataset_id in excluded_by_policy)
+        if policy_violations:
+            raise ValueError(f"partition violates its declared excluded-dataset policy: {policy_violations[:10]}")
         features = context.config.get("feature_cache")
         if not features:
             raise ValueError("Beat Transformer run must set feature_cache to a verified recording-level cache")
@@ -66,9 +75,8 @@ class BeatTransformerAdapter:
         out = context.output_dir / "native_data"
         staging = Path(tempfile.mkdtemp(prefix=".bt-data-", dir=context.output_dir))
         try:
-            data, annotation, audio = {}, {}, {}
             membership = {"train": [], "validation": [], "test": []}
-            slot_role = {"test": 0, "validation": 1, "train": 2}
+            entries = {}
             for role in ("test", "validation", "train"):
                 for rid in members[role]:
                     record = by_id[rid]
@@ -78,43 +86,61 @@ class BeatTransformerAdapter:
                     if not cache.is_file() or not metadata.is_file():
                         # Registry can point at a verified feature tensor in-place.
                         native = Path(record.feature_path) if record.feature_path else None
-                        if not native or not native.is_file() or native.suffix != ".npy":
+                        if not native or not native.is_file() or native.suffix not in {".npy", ".npz"}:
                             raise FileNotFoundError(f"Beat Transformer native cache missing for {rid}: expected {cache}")
-                        cache = native
-                    import numpy as np
+                        if native.suffix == ".npz":
+                            # Compressed NPZ arrays cannot be memory mapped. Convert each
+                            # recording once into the shared recording-level cache.
+                            import zipfile, hashlib
+                            member = f"{record.identity}/track.npy"
+                            with zipfile.ZipFile(native) as archive:
+                                info = archive.getinfo(member)
+                                with archive.open(info) as stream:
+                                    arr = np.load(stream, allow_pickle=False)
+                            if arr.ndim != 3 or arr.shape[1:] != (5, 128):
+                                raise ValueError(f"incompatible native Beat Transformer tensor for {rid}: {arr.shape} at {native}")
+                            cache.parent.mkdir(parents=True, exist_ok=True)
+                            temp = cache.with_suffix(".npy.tmp")
+                            with temp.open("wb") as stream: np.save(stream, arr, allow_pickle=False)
+                            os.replace(temp, cache)
+                            identity = hashlib.sha256(json.dumps({"archive": str(native.resolve()), "size": native.stat().st_size,
+                                "mtime_ns": native.stat().st_mtime_ns, "member_crc32": f"{info.CRC:08x}",
+                                "member_size": info.file_size}, sort_keys=True).encode()).hexdigest()
+                            from beatlab.features.beat_transformer import sha256_file
+                            metadata.write_text(json.dumps({"source": "verified_native_archive", "cache_identity": identity,
+                                "feature_sha256": sha256_file(cache), "shape": list(arr.shape), "dtype": str(arr.dtype)}, sort_keys=True) + "\n")
+                        else:
+                            cache = native
                     arr = np.load(cache, mmap_mode="r", allow_pickle=False)
                     if arr.ndim != 3 or arr.shape[1:] != (5, 128):
                         raise ValueError(f"incompatible native Beat Transformer tensor for {rid}: {arr.shape} at {cache}")
                     if metadata.is_file():
-                        import hashlib
+                        from beatlab.features.beat_transformer import sha256_file
                         meta = json.loads(metadata.read_text())
-                        digest = hashlib.sha256(cache.read_bytes()).hexdigest()
-                        if meta.get("feature_sha256") != digest:
+                        digest = sha256_file(cache)
+                        is_production_demix = meta.get("source") in {"original", "beat_this_spectrogram_reconstruction"}
+                        if is_production_demix:
+                            from scripts.beatlab.beat_transformer_features import _pipeline_implementation_identity
+                            expected_pipeline_hash = _pipeline_implementation_identity()
+                            preprocessing = meta.get("preprocessing", {})
+                        else:
+                            expected_pipeline_hash = None
+                            preprocessing = {}
+                        if (meta.get("feature_sha256") != digest or not meta.get("cache_identity") or
+                            (is_production_demix and (meta.get("cache_profile") != "production" or
+                             meta.get("pipeline_version") != "beatlab.bt-demix.v2" or not meta.get("spleeter_weights") or
+                             preprocessing.get("implementation_sha256") != expected_pipeline_hash))):
                             raise ValueError(f"Beat Transformer feature-cache checksum mismatch for {rid}: {cache}")
-                    # Each recording is a native top-level key so it retains an
-                    # explicit slot and can never be selected by upstream folds.
-                    data[key] = [[], [], []]
-                    annotation[key] = [[], [], []]
-                    audio[key] = [[], [], []]
-                    data[key][slot_role[role]].append(np.asarray(arr, dtype=np.float32))
                     bt = np.asarray(record.beat_times, dtype=np.float32)
                     if record.downbeat_available and record.beat_positions and len(record.beat_positions) == len(bt):
                         ann = np.column_stack((bt, np.asarray(record.beat_positions, dtype=np.float32)))
                     else:
                         ann = bt
-                    annotation[key][slot_role[role]].append(ann)
-                    audio[key][slot_role[role]].append(str(cache))
+                    entries[rid] = {"feature_path": str(cache.resolve()), "feature_shape": list(arr.shape),
+                                    "annotation": ann.tolist(), "role": role,
+                                    "downbeat_available": bool(record.downbeat_available)}
                     membership[role].append(rid)
-            npz_path = staging / "explicit_partition.npz"
-            npz_data = {"data": data, "annotation": annotation, "audio": audio}
-            # Uncompressed ZIP avoids a second expensive compression pass over
-            # hundreds of MB while retaining the native NumPy object container.
-            import numpy as np, zipfile
-            with zipfile.ZipFile(npz_path, "w", compression=zipfile.ZIP_STORED) as archive:
-                for key, value in npz_data.items():
-                    import io
-                    buf=io.BytesIO(); np.save(buf, np.asarray([value], dtype=object), allow_pickle=True)
-                    archive.writestr(key + ".npy", buf.getvalue())
+            (staging / "recordings.json").write_text(json.dumps(entries, sort_keys=True) + "\n")
             (staging / "membership.json").write_text(json.dumps({"recordings": membership, "slot_roles": ["test", "validation", "train"]}, sort_keys=True, indent=2) + "\n")
             (staging / "registry.json").write_text(json.dumps({rid: by_id[rid].to_dict() for rid in ids}, sort_keys=True) + "\n")
             (staging / "partition.json").write_text(json.dumps(context.partition, sort_keys=True, indent=2) + "\n")
@@ -129,8 +155,9 @@ class BeatTransformerAdapter:
         revision = self.pinned_revision()
         overlay = context.output_dir / "native_overlay"
         marker = overlay / "beatlab-overlay.json"
-        expected = {"revision": revision, "patch_version": PATCH_VERSION}
-        if marker.exists() and json.loads(marker.read_text()) == expected and (overlay / "code/beat_transformer_infer.py").is_file():
+        expected = {"revision": revision, "patch_version": PATCH_VERSION,
+                    "config": context.config, "data_manifest": str(context.output_dir / "native_data/recordings.json")}
+        if marker.exists() and json.loads(marker.read_text()) == expected and (overlay / "code/beat_transformer_infer.py").is_file() and (overlay / "sitecustomize.py").is_file():
             return overlay
         if overlay.exists(): shutil.rmtree(overlay)
         overlay.mkdir(parents=True)
@@ -138,32 +165,45 @@ class BeatTransformerAdapter:
         with tarfile.open(fileobj=io.BytesIO(archive), mode="r:") as tf:
             tf.extractall(overlay)
         # Keep the exact pinned model, optimizer, decoder and dataset target code.
-        dataset_path = overlay / "code/spectrogram_dataset.py"
-        dataset_source = dataset_path.read_text()
-        if dataset_source.count("        np.random.seed()") != 1:
-            raise RuntimeError("pinned native dataset augmentation hook changed; refusing unreviewed patch")
-        dataset_source = dataset_source.replace("        np.random.seed()", "        # BeatLab seeds NumPy and DataLoader before each epoch.")
-        dataset_path.write_text(dataset_source)
         for filename, source in _overlay_sources().items():
             (overlay / "code" / filename).write_text(source)
+        ds_path = overlay / "code/spectrogram_dataset.py"
+        ds_source = ds_path.read_text()
+        bad_tempo = "tempo[int(np.round(self.infer_tempo(annotation[:, 0])))] = 1"
+        bad_tempo_1d = "tempo[int(np.round(self.infer_tempo(annotation[:])))] = 1"
+        ds_source = ds_source.replace(bad_tempo, "tempo[self._valid_tempo_bin(self.infer_tempo(annotation[:, 0]), num_tempo_bins)] = 1")
+        ds_source = ds_source.replace(bad_tempo_1d, "tempo[self._valid_tempo_bin(self.infer_tempo(annotation[:]), num_tempo_bins)] = 1")
+        if ds_source.count("_valid_tempo_bin") != 4:
+            raise RuntimeError("expected two train/validation tempo target sites in pinned native dataset")
+        method = "    def _valid_tempo_bin(self, tempo, bins):\n        index = int(np.round(tempo))\n        if index < 0 or index >= bins:\n            raise ValueError(f'invalid tempo target bin {index}; expected [0,{bins})')\n        return index\n\n"
+        ds_source = ds_source.replace("    def infer_tempo(self, beats, hist_smooth=4, no_tempo=-1):", method + "    def infer_tempo(self, beats, hist_smooth=4, no_tempo=-1):")
+        if ds_source.count("        np.random.seed()") != 1:
+            raise RuntimeError("native augmentation reseed hook changed")
+        ds_path.write_text(ds_source.replace("        np.random.seed()", "        # BeatLab seeds NumPy once per epoch."))
+        native_train = overlay / "code/train.py"
+        native_train.write_text(_patch_upstream_train(native_train.read_text(), context))
+        (overlay / "code/sitecustomize.py").write_text(_COMPAT_MODULE)
+        (overlay / "sitecustomize.py").write_text(_COMPAT_MODULE)
         shutil.copy2(PROJECT_ROOT / "scripts/beatlab/beat_transformer_infer.py", overlay / "code/beat_transformer_infer.py")
         marker.write_text(json.dumps(expected, sort_keys=True, indent=2) + "\n")
         return overlay
 
     def training_command(self, context: RunContext):
         self._python = context.config.get("python_executable")
+        self.environment_check(self._python_executable())
         overlay = self._runtime_overlay(context)
         hyper = dict(context.config.get("hyperparameters", {}))
+        resume_checkpoint=context.config.get("resume_checkpoint")
+        if resume_checkpoint:
+            resume_checkpoint=Path(resume_checkpoint).expanduser()
+            if not resume_checkpoint.is_file():raise FileNotFoundError(f"Beat Transformer resume checkpoint missing: {resume_checkpoint}")
+            context.config["resume_checkpoint"]=str(resume_checkpoint.resolve())
         allowed = {"dmodel", "nhead", "d_hid", "nlayers", "dropout", "attn_len", "learning_rate", "epochs", "batch_size", "sample_seconds", "seed"}
         unknown = sorted(set(hyper) - allowed)
         if unknown: raise ValueError(f"unknown Beat Transformer hyperparameters: {unknown}")
         if "sample_seconds" in hyper and int(hyper["sample_seconds"]) != 180:
             raise ValueError("Beat Transformer native training excerpts are fixed at 180 seconds")
-        return [str(self._python_executable()), str(overlay / "code/train.py"), "--data", str(context.output_dir / "native_data/explicit_partition.npz"),
-                "--output", str(context.output_dir / "checkpoints"), "--seed", str(context.config.get("seed", 0)),
-                "--membership", str(context.output_dir / "native_data/membership.json"),
-                "--registry", str(context.output_dir / "native_data/registry.json"),
-                *sum((["--" + str(k).replace("_", "-"), str(v)] for k, v in sorted(hyper.items()) if k != "seed"), [])]
+        return [str(self._python_executable()), str(overlay / "code/train.py"), "0", "0", "0"]
 
     def execution_environment(self, context: RunContext):
         env = dict(os.environ)
@@ -188,30 +228,113 @@ class BeatTransformerAdapter:
         return [str(context.output_dir / "native_data/partition.json"), str(context.output_dir / "checkpoints"), str(context.output_dir / "provenance.json")]
 
 
-_DATA_MODULE = r'''import numpy as np, zipfile
+_DATA_MODULE = r'''import json, numpy as np
 from torch.utils.data import DataLoader
 from spectrogram_dataset import dataset_processing
 
-def build_loaders(path, fps, sample_size, seed, batch_size=1):
-    with zipfile.ZipFile(path) as z:
-        payload={k:np.load(z.open(k+".npy"),allow_pickle=True).item() for k in ("data","annotation","audio")}
-    # Keys are unique recording IDs; the native fold loop is reduced to exactly
-    # three BeatLab slots: 0=test, 1=validation, 2=train.
-    data=payload["data"]; annotation=payload["annotation"]; audio=payload["audio"]
+def build_loaders(manifest, fps, sample_size, seed):
+    entries=json.load(open(manifest)); data={}; annotation={}; audio={}
+    for rid,row in entries.items():
+        slots={'train':2,'validation':1,'test':0}; slot=slots[row['role']]
+        data[rid]=[[],[],[]]; annotation[rid]=[[],[],[]]; audio[rid]=[[],[],[]]
+        data[rid][slot].append(np.load(row['feature_path'],mmap_mode='r',allow_pickle=False))
+        annotation[rid][slot].append(np.asarray(row['annotation'],dtype=np.float32))
+        audio[rid][slot].append(row['feature_path'])
     base=dict(full_data=data, full_annotation=annotation, fps=fps, sample_size=sample_size, num_folds=3)
     train=dataset_processing(**base, audio_files=audio, mode="train", fold=0)
     val=dataset_processing(**base, audio_files=audio, mode="validation", fold=0)
     test=dataset_processing(**base, audio_files=audio, mode="test", fold=0)
-    # Re-mask invalid tempo distributions explicitly: upstream's no-tempo bin
-    # index -1 aliases the final class during target creation.
-    for ds in (train, val, test):
-        for i, target in enumerate(ds.tempi):
-            if not np.isfinite(target).all() or target.sum() <= 0:
-                ds.tempi[i] = np.full(300, -1, dtype=np.float32)
-    train.native_recording_keys = [k for k, slots in data.items() if slots[2]]
-    val.native_recording_keys = [k for k, slots in data.items() if slots[1]]
-    test.native_recording_keys = [k for k, slots in data.items() if slots[0]]
-    return (DataLoader(train,batch_size=batch_size,shuffle=True), DataLoader(val,batch_size=1,shuffle=False), DataLoader(test,batch_size=1,shuffle=False))
+    train.native_recording_keys = [k for k,r in entries.items() if r['role']=='train']
+    val.native_recording_keys = [k for k,r in entries.items() if r['role']=='validation']
+    test.native_recording_keys = [k for k,r in entries.items() if r['role']=='test']
+    return (DataLoader(train,batch_size=1,shuffle=True), DataLoader(val,batch_size=1,shuffle=False), DataLoader(test,batch_size=1,shuffle=False))
+'''
+
+
+def _patch_upstream_train(source: str, context: RunContext) -> str:
+    """Patch only upstream train.py's config/data/checkpoint boundaries."""
+    import re
+    replacements = {
+        "from spectrogram_dataset import audioDataset": "from spectrogram_dataset import audioDataset\nfrom beatlab_data import build_loaders",
+    }
+    for old, new in replacements.items():
+        if source.count(old) != 1: raise RuntimeError(f"unexpected pinned train.py integration boundary: {old}")
+        source = source.replace(old, new)
+    start = source.index("dataset = audioDataset(")
+    end = source.index("#test_loader = DataLoader(test_set, batch_size=1, shuffle=False)", start) + len("#test_loader = DataLoader(test_set, batch_size=1, shuffle=False)")
+    data_block = '''train_loader, val_loader, test_loader = build_loaders(
+    os.path.join(os.path.dirname(DATASET_PATH), "recordings.json"), FPS, SAMPLE_SIZE, int(os.environ.get("BEATLAB_SEED", "0")))
+'''
+    source = source[:start] + data_block + source[end:]
+    config = {
+        "seed": int(context.config.get("seed", 0)),
+        "epochs": int(context.config.get("hyperparameters", {}).get("epochs", 30)),
+        "hyperparameters": context.config.get("hyperparameters", {}),
+        "output": str(context.output_dir / "checkpoints"),
+        "manifest": str(context.output_dir / "native_data/recordings.json"),
+        "resume_checkpoint": context.config.get("resume_checkpoint"),
+    }
+    inject = f'''\n# BeatLab run boundary: upstream train/evaluate functions and losses are retained.
+import json as _beatlab_json, random
+import numpy as np
+_beatlab_cfg = {config!r}
+_beatlab_seed = _beatlab_cfg["seed"]
+os.environ["BEATLAB_SEED"] = str(_beatlab_seed)
+random.seed(_beatlab_seed); np.random.seed(_beatlab_seed); torch.manual_seed(_beatlab_seed); torch.cuda.manual_seed_all(_beatlab_seed)
+_beatlab_hp = _beatlab_cfg["hyperparameters"]
+DMODEL = int(_beatlab_hp.get("dmodel", DMODEL)); NHEAD = int(_beatlab_hp.get("nhead", NHEAD))
+DHID = int(_beatlab_hp.get("d_hid", DHID)); NLAYER = int(_beatlab_hp.get("nlayers", NLAYER))
+DROPOUT = float(_beatlab_hp.get("dropout", DROPOUT)); ATTN_LEN = int(_beatlab_hp.get("attn_len", ATTN_LEN))
+LEARNING_RATE = float(_beatlab_hp.get("learning_rate", LEARNING_RATE)); N_EPOCH = int(_beatlab_cfg["epochs"])
+SAVE_PATH = _beatlab_cfg["output"]; DATASET_PATH = os.path.join(os.path.dirname(_beatlab_cfg["manifest"]), "native_data.npz")
+'''
+    marker = "print(f'\\nProject initialized: {PROJECT_NAME}\\n', flush=True)"
+    if source.count(marker) != 1: raise RuntimeError("could not find upstream train config boundary")
+    source = source.replace(marker, inject + "\n" + marker)
+    model_path_line="MODEL_PATH = os.path.join(project_path, 'model')"
+    if source.count(model_path_line)!=1: raise RuntimeError("native checkpoint directory boundary changed")
+    source=source.replace(model_path_line,"MODEL_PATH = SAVE_PATH")
+    # Resume is an additive checkpoint boundary. The native state layout and
+    # training/evaluation objective remain exactly upstream.
+    loop = "for epoch in range(N_EPOCH):"
+    resume = '''_beatlab_latest = os.path.join(MODEL_PATH, "latest.pt")
+_beatlab_start = 0
+_beatlab_resume = _beatlab_cfg.get("resume_checkpoint") or _beatlab_latest
+if os.path.isfile(_beatlab_resume):
+    _beatlab_state = torch.load(_beatlab_resume, map_location=DEVICE, weights_only=False)
+    model.load_state_dict(_beatlab_state["state_dict"])
+    optimizer.load_state_dict(_beatlab_state["optimizer"])
+    scheduler.load_state_dict(_beatlab_state["scheduler"])
+    _beatlab_start = int(_beatlab_state["epoch"]) + 1
+    if "torch_rng" in _beatlab_state: torch.set_rng_state(_beatlab_state["torch_rng"].cpu())
+    if "cuda_rng" in _beatlab_state: torch.cuda.set_rng_state_all([state.cpu().to(torch.uint8) for state in _beatlab_state["cuda_rng"]])
+    if "numpy_rng" in _beatlab_state: np.random.set_state(_beatlab_state["numpy_rng"])
+    if "python_rng" in _beatlab_state: random.setstate(_beatlab_state["python_rng"])
+'''
+    if source.count(loop) != 1: raise RuntimeError("native epoch loop boundary changed")
+    source = source.replace(loop, resume + "\nfor epoch in range(_beatlab_start, N_EPOCH):")
+    save_start="torch.save({ 'epoch': epoch,"
+    save_end = "}, os.path.join(MODEL_PATH, 'trf_param_'+str(epoch).zfill(3)+'.pt'))"
+    if source.count(save_start)!=1 or source.count(save_end)!=1: raise RuntimeError("native checkpoint serialization boundary changed")
+    source=source.replace(save_start,"_beatlab_state = { 'epoch': epoch,")
+    extra_save = '''}; _beatlab_state.update({'torch_rng': torch.get_rng_state(), 'cuda_rng': [state.cpu() for state in torch.cuda.get_rng_state_all()],
+                           'numpy_rng': np.random.get_state(), 'python_rng': random.getstate()})
+    torch.save(_beatlab_state, os.path.join(MODEL_PATH, 'trf_param_'+str(epoch).zfill(3)+'.pt'))
+    torch.save(_beatlab_state, _beatlab_latest)'''
+    source = source.replace(save_end, extra_save)
+    # Missing downbeats are already represented as all -1 by native target
+    # construction; don't send that sample to the downbeat decoder.
+    native_call = "downbeat_DBN_acc = infer_downbeat_with_DBN(pred[:, :, 0], pred[:, :, 1], downbeat_gt, downbeat_tracker, FPS)"
+    if source.count(native_call) != 1: raise RuntimeError("native downbeat evaluation boundary changed")
+    source = source.replace(native_call, "downbeat_DBN_acc = (infer_downbeat_with_DBN(pred[:, :, 0], pred[:, :, 1], downbeat_gt, downbeat_tracker, FPS) if bool((downbeat_gt != -1).any()) else {'fmeasure': 0, 'cmlt': 0, 'amlt': 0})")
+    return source
+
+
+_COMPAT_MODULE = '''import collections, collections.abc, numpy as np
+for _name in ("MutableSequence", "Mapping", "MutableMapping", "Sequence"):
+    if not hasattr(collections, _name): setattr(collections, _name, getattr(collections.abc, _name))
+for _name, _value in (("float", float), ("int", int), ("complex", complex), ("bool", bool)):
+    if _name not in np.__dict__: setattr(np, _name, _value)
 '''
 
 

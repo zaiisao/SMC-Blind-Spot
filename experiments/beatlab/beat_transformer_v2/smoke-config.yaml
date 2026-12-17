@@ -1,0 +1,23 @@
+models:
+- name: beat_transformer
+  feature_cache: /disk1/jaehoon/beat_transformer_cache
+  hyperparameters:
+    dmodel: 32
+    nhead: 4
+    d_hid: 64
+    nlayers: 1
+    dropout: 0.1
+    attn_len: 2
+    learning_rate: 0.001
+    epochs: 1
+    batch_size: 1
+    sample_seconds: 180
+partitions:
+- name: beat-transformer-mixed-source-smoke
+  manifest: experiments/beatlab/beat_transformer_v2/smoke-partition.json
+seeds:
+- 33855
+output_dir: /tmp/beatlab_bt_v2_dedicated_runs
+gpu: true
+environments:
+  beat_transformer: /home/sogang/mnt/db_2/anaconda3/envs/beatlab-beat-transformer/bin/python

@@ -1,0 +1,25 @@
+
+[2026-12-17T17:29:27+00:00] attempt 1 assigned GPU 0
+command: /home/sogang/mnt/db_2/anaconda3/envs/beatlab-beat-transformer/bin/python /tmp/beatlab_bt_v2_dedicated_runs/beat_transformer-beat-transformer-mixed-source-smoke-s33855-d18868518917/native_overlay/code/train.py 0 0 0
+2026-12-18 02:29:29.123282: I tensorflow/core/platform/cpu_feature_guard.cc:182] This TensorFlow binary is optimized to use available CPU instructions in performance-critical operations.
+To enable the following instructions: AVX2 FMA, in other operations, rebuild TensorFlow with the appropriate compiler flags.
+2026-12-18 02:29:29.584766: W tensorflow/compiler/tf2tensorrt/utils/py_utils.cc:38] TF-TRT Warning: Could not find TensorRT
+
+Project initialized: Beat_Transformer
+
+
+Fold 0
+  0%|          | 0/3 [00:00<?, ?it/s]downbeat load error at simac/simac_Bernstein_conducts_Stravinsky_23-The_jovial_merchant_with_two_gypsy_girls dataset, skip it
+100%|██████████| 3/3 [00:00<00:00, 323.87it/s]
+  0%|          | 0/3 [00:00<?, ?it/s]100%|██████████| 3/3 [00:00<00:00, 2574.77it/s]
+  0%|          | 0/3 [00:00<?, ?it/s]100%|██████████| 3/3 [00:00<00:00, 206277.25it/s]
+Start Epoch: 02
+training ...
+  0%|          | 0/2 [00:00<?, ?it/s] 50%|█████     | 1/2 [00:00<00:00,  1.16it/s]100%|██████████| 2/2 [00:00<00:00,  2.25it/s]
+validating ...
+  0%|          | 0/1 [00:00<?, ?it/s]100%|██████████| 1/1 [00:00<00:00,  4.35it/s]100%|██████████| 1/1 [00:00<00:00,  4.34it/s]
+Epoch: 02 | Time: 0m 1s
+val beat loss: 6.011641025543213
+val tempo loss: 0.02235526219010353
+beat accuracy with DBN: [('fmeasure', 0.39156626506024095), ('cmlt', 0.18528610354223432), ('amlt', 0.18528610354223432)]
+downbeat accuracy with DBN: [('fmeasure', 0.0), ('cmlt', 0.0), ('amlt', 0.0)]

@@ -5,7 +5,8 @@
   "by_dataset": {
     "asap": {
       "beat_this_reconstruction": 4,
-      "original_audio_demix": 469
+      "original_audio_demix": 468,
+      "verified_native_features": 1
     },
     "ballroom": {
       "beat_this_reconstruction": 685
@@ -14,7 +15,9 @@
       "beat_this_reconstruction": 180
     },
     "candombe": {
-      "beat_this_reconstruction": 35
+      "beat_this_reconstruction": 25,
+      "original_audio_demix": 9,
+      "verified_native_features": 1
     },
     "filosax": {
       "beat_this_reconstruction": 48
@@ -42,31 +45,56 @@
       "original_audio_demix": 126
     },
     "simac": {
-      "beat_this_reconstruction": 595
+      "beat_this_reconstruction": 573,
+      "original_audio_demix": 21,
+      "verified_native_features": 1
     },
     "tapcorrect": {
       "beat_this_reconstruction": 21,
       "original_audio_demix": 80
     }
   },
+  "cache_frame_conversion": "estimated native frames = Beat This frames * (441/22050)/(1024/44100), using native hop rates; actual duration trimming/window conventions may shift a small number of edge frames",
   "coverage": {
-    "beat_this_reconstruction": 3149,
-    "original_audio_demix": 1191,
+    "beat_this_reconstruction": 3117,
+    "original_audio_demix": 1220,
     "unavailable": 0,
-    "verified_native_features": 0
+    "verified_native_features": 3
   },
   "eligible_recordings": 4340,
   "excluded_dataset_counts": {
     "gtzan": 999,
     "smc": 217
   },
-  "expected_native_feature_cache_GiB": 71.97,
-  "expected_native_feature_cache_bytes": 77273085440,
+  "expected_native_cache_frame_estimate": 25999016,
+  "expected_native_feature_cache_GiB": 61.98648452758789,
+  "expected_native_feature_cache_bytes": 66557480960,
   "feature_shape_check": "one archive index pass; members are single-stem (T,128), not native (T,5,128)",
-  "full_corpus_preprocessing_estimate": "Not reported as a single exact value because complete source frame-duration metadata and representative reconstruction throughput were not measured; use inventory frame counts plus per-route measured throughput before scheduling.",
+  "full_corpus_preprocessing_estimate": "Approx. 8.5 serial hours from three recordings: 1.2 h reconstruction, 5.4 h reconstructed-route demixing, 1.8 h original-route demixing. Input durations derived at 50 source frames/s; benchmark includes one cold Spleeter process start and two warm recordings. Real throughput varies substantially by clip length and process reuse; excludes corpus-wide I/O and cache writing. Planning estimate only.",
   "measured_cache_samples": 4,
   "measured_original_audio_demix_seconds": 34.32,
   "measured_original_audio_frames_per_second": 548.08,
+  "measured_production_cache_samples": 3,
+  "measured_production_route_seconds": {
+    "asap/Bach_Fugue_bwv_846_Shi05M": {
+      "demixing_seconds": 8.10294178314507,
+      "reconstruction_seconds": 1.7964390248525888,
+      "source": "beat_this_spectrogram_reconstruction",
+      "source_frames": 7380
+    },
+    "candombe/zavala.muniz.2014_54": {
+      "demixing_seconds": 4.107673811959103,
+      "reconstruction_seconds": 0.0,
+      "source": "original_audio",
+      "source_frames": 7222
+    },
+    "simac/simac_Bernstein_conducts_Stravinsky_23-The_jovial_merchant_with_two_gypsy_girls": {
+      "demixing_seconds": 0.6947441613301635,
+      "reconstruction_seconds": 0.17002725880593061,
+      "source": "beat_this_spectrogram_reconstruction",
+      "source_frames": 1001
+    }
+  },
   "measured_reconstruction_plus_demix_seconds": 34.42,
   "native_feature_bundle": "data/demix_spectrogram_data.npz absent; no registry member with (T,5,128) shape",
   "original_audio_demix_smoke_samples": 3,
@@ -76,10 +104,18 @@
     "seconds": 436.79
   },
   "processing_cache_estimate": "native demixed cache per recording = frames*5*128*4 bytes; exact source audio durations/frames are measured during preprocessing",
+  "production_reconstruction_iterations": "seed=1729; Griffin-Lim=64; mel inverse=80",
+  "reconciled_original_audio_aliases": 100,
+  "reconciliation_manifest": "experiments/beatlab/beat_this_bt_reconstruction_v1/recordings.json",
   "reconstructed_demix_smoke_samples": 1,
   "reconstruction_smoke_settings": "seed=1729; Griffin-Lim=8 and mel inverse=20 (bounded smoke; production defaults are 64/80)",
   "required_cache_formula": "float32 [T,5,128] = 2560*T bytes; plus reconstructed mono PCM24 WAV approximately 3*22050*duration bytes for 3-byte samples",
   "source_audio_hours_at_22050_frames_1024_hop": 194.7,
   "source_feature_frames_total": 30184799,
-  "storage_estimate": "Not reported as a false precise total; per-recording native cache formula is provided. Beat This input archives occupy 171,427,549,748 bytes (0.156 TiB)."
+  "storage_estimate": "Estimated native float32 cache ~61.99 GiB from hop-rate-converted frames, plus transient reconstructed WAVs. Estimate uses Beat This 22.05 kHz/441 hop and Beat Transformer 44.1 kHz/1024 hop; actual edge-frame trimming may shift final total.",
+  "verified_cache_sample_ids": [
+    "asap/Bach_Fugue_bwv_846_Shi05M",
+    "candombe/zavala.muniz.2014_54",
+    "simac/simac_Bernstein_conducts_Stravinsky_23-The_jovial_merchant_with_two_gypsy_girls"
+  ]
 }

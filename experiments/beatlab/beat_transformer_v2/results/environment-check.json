@@ -1,0 +1,15 @@
+{
+  "environment": "beatlab-beat-transformer",
+  "python": "3.10.20",
+  "numpy": "1.24.3",
+  "torch": "2.7.1+cu118",
+  "librosa": "0.11.0",
+  "madmom": "0.16.1",
+  "cuda_visible": true,
+  "cuda_devices": [
+    "NVIDIA RTX A6000",
+    "NVIDIA RTX A6000",
+    "NVIDIA RTX A6000",
+    "NVIDIA RTX A6000"
+  ]
+}

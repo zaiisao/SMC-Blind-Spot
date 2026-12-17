@@ -1,0 +1,22 @@
+{
+  "one_epoch_status": "succeeded",
+  "one_epoch_returncode": 0,
+  "continuation_status": "succeeded",
+  "continuation_returncode": 0,
+  "continuation_started_epoch": 2,
+  "queue_state_persists_adapter_environment": false,
+  "queue_persisted_environment_keys": [],
+  "process_environment_not_serialized": true,
+  "credential_named_fields_found": [],
+  "scan_of_serialized_state_found_credential_value_names": [],
+  "queue_plan_top_level_fields": [
+    "adapter",
+    "command",
+    "native_data",
+    "output_dir",
+    "provenance",
+    "requirements",
+    "run",
+    "runtime_pythonpath"
+  ]
+}

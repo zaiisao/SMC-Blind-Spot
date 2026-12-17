@@ -1,0 +1,5 @@
+$ beatlab-beat-transformer/bin/python -m pytest tests/test_beat_transformer_adapter.py tests/test_beat_transformer_native_integration.py -q
+6 passed, 5 warnings
+
+$ beatlab-beat-transformer/bin/python -m pytest -q
+Repository-wide collection stopped with 12 errors in unrelated AlignBeat / Beat This submodule test imports (missing package import path and duplicate test_inference module names). BeatLab scoped tests above pass.

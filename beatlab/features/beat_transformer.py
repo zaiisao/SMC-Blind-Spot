@@ -10,7 +10,6 @@ from pathlib import Path
 
 import numpy as np
 
-EXCLUDED_DATASETS = {"smc", "gtzan"}
 NATIVE_SHAPE = (5, 128)
 
 
@@ -55,13 +54,23 @@ def _registry_feature(recording):
         return None
 
 
-def resolve_original(recording, roots: list[Path], indexes=None) -> Path | None:
+def _normalized_identity(value: str) -> str:
+    return "".join(ch for ch in value.casefold() if ch.isalnum())
+
+
+def resolve_original(recording, roots: list[Path], indexes=None, aliases=None) -> Path | None:
     candidates = []
     if recording.audio_path:
         candidates.append(Path(recording.audio_path))
+    if aliases:
+        alias = aliases.get(recording.recording_id)
+        if alias: candidates.append(Path(alias))
     for root in roots:
         if indexes is not None:
-            path = indexes.get(root, {}).get((recording.dataset_id, recording.identity.casefold()))
+            index = indexes.get(root, {})
+            path = index.get((recording.dataset_id, _normalized_identity(recording.identity)))
+            if path is None:
+                path = index.get((recording.dataset_id, _normalized_identity(recording.recording_id.split("/",1)[-1])))
             if path: candidates.append(path)
         else:
             for ext in (".wav", ".flac", ".mp3", ".ogg", ".m4a"):
@@ -72,7 +81,7 @@ def resolve_original(recording, roots: list[Path], indexes=None) -> Path | None:
     return None
 
 
-def inventory(records, cache_root: Path, audio_roots: list[Path]):
+def inventory(records, cache_root: Path, audio_roots: list[Path], aliases=None):
     result = []
     cache_index = {}
     if cache_root.is_dir():
@@ -86,8 +95,7 @@ def inventory(records, cache_root: Path, audio_roots: list[Path]):
     exts = {".wav", ".flac", ".mp3", ".ogg", ".m4a"}
     wanted = {}
     for record in records:
-        if record.dataset_id not in EXCLUDED_DATASETS:
-            wanted.setdefault(record.dataset_id, set()).add(record.identity.casefold())
+        wanted.setdefault(record.dataset_id, set()).add(record.identity.casefold())
     for root in audio_roots:
         index = {}
         if root.is_dir():
@@ -96,13 +104,11 @@ def inventory(records, cache_root: Path, audio_roots: list[Path]):
                 try:
                     for path in directory.iterdir():
                         if path.suffix.lower() in exts and path.stem.casefold() in identities:
-                            index[(dataset, path.stem.casefold())] = path
+                            index[(dataset, _normalized_identity(path.stem))] = path
                 except OSError:
                     continue
         indexes[root] = index
     for record in records:
-        if record.dataset_id in EXCLUDED_DATASETS:
-            continue
         native = _registry_feature(record)
         cached, indexed_meta = cache_index.get(record.recording_id, (cache_root / safe_id(record.recording_id) / "demixed.npy", None))
         cached_meta = cached.with_suffix(".json")
@@ -115,7 +121,7 @@ def inventory(records, cache_root: Path, audio_roots: list[Path]):
                               "verified": True, "cache": True, "provenance": meta}
             except (OSError, ValueError, json.JSONDecodeError):
                 pass
-        original = resolve_original(record, audio_roots, indexes)
+        original = resolve_original(record, audio_roots, indexes, aliases)
         if native:
             source, source_path = "verified_native_features", native["path"]
         elif original:

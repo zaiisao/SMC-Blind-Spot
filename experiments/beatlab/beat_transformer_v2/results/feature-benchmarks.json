@@ -1,0 +1,209 @@
+[
+  {
+    "audio_path": "/disk1/jaehoon/beat_transformer_cache/asap__Bach_Fugue_bwv_846_Shi05M/reconstructed.wav",
+    "audio_sha256": "ecda0f7ea3e87c177dced9d7f98125c3e7ceff29c1c64f1cf53bd357ec4b10ca",
+    "beat_this_archive": "/disk1/jaehoon/beat_this_spect/done/asap.npz",
+    "beat_transformer_revision": "063667fc9e4e11507f9d76dc1154d9db953a85eb",
+    "cache_identity": "3fd0dd2b3ec75716bb498aaabc7d32283476675e817c2201a6bdaa86c846aacc",
+    "cache_profile": "production",
+    "created_unix": 1797528981.2575212,
+    "demixing_seconds": 8.10294178314507,
+    "device": "cuda:0",
+    "dtype": "float32",
+    "elapsed_seconds": 9.899380807997659,
+    "feature_cache_schema": "beatlab.beat-transformer-demix.v1",
+    "feature_sha256": "aa98b2f8df711f1b0f2000e3c38f0aa97ca5f75ffeed88b8126229b66a565994",
+    "member": "Bach_Fugue_bwv_846_Shi05M/track",
+    "pipeline_version": "beatlab.bt-demix.v2",
+    "preprocessing": {
+      "channels": 2,
+      "dependency_versions": {
+        "librosa": "0.11.0",
+        "numpy": "1.24.3",
+        "spleeter": "2.4.2",
+        "tensorflow": "2.12.1"
+      },
+      "f_max": 11000,
+      "f_min": 30,
+      "hop_length": 1024,
+      "implementation_revision": "33855e5be7a1579e1717b38ae800df7b612c3c33",
+      "implementation_sha256": "283bf68e0cb453e87adb40a06d022b32d0eeb3f736908f0a0cd4402ae7503a0f",
+      "mel_bins": 128,
+      "n_fft": 4096,
+      "power": 2,
+      "sample_rate": 44100,
+      "stem_order": [
+        "vocals",
+        "piano",
+        "drums",
+        "bass",
+        "other"
+      ]
+    },
+    "reconstruction": {
+      "device": "cuda:0",
+      "griffin_lim_iterations": 64,
+      "mel_inverse_iterations": 80,
+      "sample_rate": 22050,
+      "seed": 1729
+    },
+    "reconstruction_seconds": 1.7964390248525888,
+    "recording_id": "asap/Bach_Fugue_bwv_846_Shi05M",
+    "shape": [
+      6360,
+      5,
+      128
+    ],
+    "source": "beat_this_spectrogram_reconstruction",
+    "spectrogram_identity": {
+      "archive": "/disk1/jaehoon/beat_this_spect/done/asap.npz",
+      "archive_central_directory_offset": 37957417774,
+      "archive_mtime_ns": 1727955744000000000,
+      "archive_size": 37958512834,
+      "member": "Bach_Fugue_bwv_846_Shi05M/track",
+      "member_crc32": "d33ec36a",
+      "member_size": 1889408
+    },
+    "spleeter_weights": {
+      "checkpoint_prefix": "pretrained_models/5stems/model",
+      "model_dir": "pretrained_models/5stems",
+      "weight_sha256": {
+        "pretrained_models/5stems/model.data-00000-of-00001": "aace47a9eacc62e6fda823cee92ba45375b48e65b7c69713b91a7fa9d87ae920",
+        "pretrained_models/5stems/model.index": "b20377789eb084cb5ac78d141a1d480dfdbf8c796ecc554a9b8e4376cd3cee20",
+        "pretrained_models/5stems/model.meta": "00fc7ce46920ba5622e9f3d281e5670c711ff1a72003199e1928a19774a1efec"
+      }
+    }
+  },
+  {
+    "audio_path": "/disk1/jaehoon/beat_transformer_cache/simac__simac_Bernstein_conducts_Stravinsky_23-The_jovial_merchant_with_two_gypsy_girls/reconstructed.wav",
+    "audio_sha256": "1167235e444a80d78e9401d81d784160e421c6bbd7ca2156f872c22c2bd7f6de",
+    "beat_this_archive": "/disk1/jaehoon/beat_this_spect/done/simac.npz",
+    "beat_transformer_revision": "063667fc9e4e11507f9d76dc1154d9db953a85eb",
+    "cache_identity": "ba6fe75c040a4c3b0928e7b56329b8cd76f966b2c1f9fb96022b74e8b56f1d68",
+    "cache_profile": "production",
+    "created_unix": 1797528987.1407402,
+    "demixing_seconds": 0.6947441613301635,
+    "device": "cuda:0",
+    "dtype": "float32",
+    "elapsed_seconds": 0.8647714201360941,
+    "feature_cache_schema": "beatlab.beat-transformer-demix.v1",
+    "feature_sha256": "c28d07c98002af88572a587fd14c8963a19794e8059a83299c627f526c9cf7a1",
+    "member": "simac_Bernstein_conducts_Stravinsky_23-The_jovial_merchant_with_two_gypsy_girls/track",
+    "pipeline_version": "beatlab.bt-demix.v2",
+    "preprocessing": {
+      "channels": 2,
+      "dependency_versions": {
+        "librosa": "0.11.0",
+        "numpy": "1.24.3",
+        "spleeter": "2.4.2",
+        "tensorflow": "2.12.1"
+      },
+      "f_max": 11000,
+      "f_min": 30,
+      "hop_length": 1024,
+      "implementation_revision": "33855e5be7a1579e1717b38ae800df7b612c3c33",
+      "implementation_sha256": "283bf68e0cb453e87adb40a06d022b32d0eeb3f736908f0a0cd4402ae7503a0f",
+      "mel_bins": 128,
+      "n_fft": 4096,
+      "power": 2,
+      "sample_rate": 44100,
+      "stem_order": [
+        "vocals",
+        "piano",
+        "drums",
+        "bass",
+        "other"
+      ]
+    },
+    "reconstruction": {
+      "device": "cuda:0",
+      "griffin_lim_iterations": 64,
+      "mel_inverse_iterations": 80,
+      "sample_rate": 22050,
+      "seed": 1729
+    },
+    "reconstruction_seconds": 0.17002725880593061,
+    "recording_id": "simac/simac_Bernstein_conducts_Stravinsky_23-The_jovial_merchant_with_two_gypsy_girls",
+    "shape": [
+      866,
+      5,
+      128
+    ],
+    "source": "beat_this_spectrogram_reconstruction",
+    "spectrogram_identity": {
+      "archive": "/disk1/jaehoon/beat_this_spect/done/simac.npz",
+      "archive_central_directory_offset": 3384135558,
+      "archive_mtime_ns": 1727955936000000000,
+      "archive_size": 3385663170,
+      "member": "simac_Bernstein_conducts_Stravinsky_23-The_jovial_merchant_with_two_gypsy_girls/track",
+      "member_crc32": "70348239",
+      "member_size": 256384
+    },
+    "spleeter_weights": {
+      "checkpoint_prefix": "pretrained_models/5stems/model",
+      "model_dir": "pretrained_models/5stems",
+      "weight_sha256": {
+        "pretrained_models/5stems/model.data-00000-of-00001": "aace47a9eacc62e6fda823cee92ba45375b48e65b7c69713b91a7fa9d87ae920",
+        "pretrained_models/5stems/model.index": "b20377789eb084cb5ac78d141a1d480dfdbf8c796ecc554a9b8e4376cd3cee20",
+        "pretrained_models/5stems/model.meta": "00fc7ce46920ba5622e9f3d281e5670c711ff1a72003199e1928a19774a1efec"
+      }
+    }
+  },
+  {
+    "audio_path": "/disk3/jaehoon/beat-tracking-dataset/_raw/candombe/candombe_audio/zavala.muniz.2014_54.flac",
+    "audio_sha256": "aefeed61ab8e304fb196feafcdf10612f0abadbe8cfdc232c8525d71c1dea0a3",
+    "beat_transformer_revision": "063667fc9e4e11507f9d76dc1154d9db953a85eb",
+    "cache_identity": "b95d5c06785a0501f9c96e4e00b1ff00b4274bcee553622b28ba0d9046200684",
+    "cache_profile": "production",
+    "created_unix": 1797528986.1964328,
+    "demixing_seconds": 4.107673811959103,
+    "device": "cuda:0",
+    "dtype": "float32",
+    "elapsed_seconds": 4.107673811959103,
+    "feature_cache_schema": "beatlab.beat-transformer-demix.v1",
+    "feature_sha256": "e48c9666db76707e9b8293c525514083aa6447b363593763989d1f82570472f9",
+    "pipeline_version": "beatlab.bt-demix.v2",
+    "preprocessing": {
+      "channels": 2,
+      "dependency_versions": {
+        "librosa": "0.11.0",
+        "numpy": "1.24.3",
+        "spleeter": "2.4.2",
+        "tensorflow": "2.12.1"
+      },
+      "f_max": 11000,
+      "f_min": 30,
+      "hop_length": 1024,
+      "implementation_revision": "33855e5be7a1579e1717b38ae800df7b612c3c33",
+      "implementation_sha256": "283bf68e0cb453e87adb40a06d022b32d0eeb3f736908f0a0cd4402ae7503a0f",
+      "mel_bins": 128,
+      "n_fft": 4096,
+      "power": 2,
+      "sample_rate": 44100,
+      "stem_order": [
+        "vocals",
+        "piano",
+        "drums",
+        "bass",
+        "other"
+      ]
+    },
+    "reconstruction_seconds": 0.0,
+    "recording_id": "candombe/zavala.muniz.2014_54",
+    "shape": [
+      6224,
+      5,
+      128
+    ],
+    "source": "original",
+    "spleeter_weights": {
+      "checkpoint_prefix": "pretrained_models/5stems/model",
+      "model_dir": "pretrained_models/5stems",
+      "weight_sha256": {
+        "pretrained_models/5stems/model.data-00000-of-00001": "aace47a9eacc62e6fda823cee92ba45375b48e65b7c69713b91a7fa9d87ae920",
+        "pretrained_models/5stems/model.index": "b20377789eb084cb5ac78d141a1d480dfdbf8c796ecc554a9b8e4376cd3cee20",
+        "pretrained_models/5stems/model.meta": "00fc7ce46920ba5622e9f3d281e5670c711ff1a72003199e1928a19774a1efec"
+      }
+    }
+  }
+]

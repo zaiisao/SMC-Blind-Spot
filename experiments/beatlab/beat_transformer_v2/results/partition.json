@@ -1,0 +1,34 @@
+{
+  "counts": {
+    "test": {},
+    "train": {
+      "asap": 1,
+      "simac": 1
+    },
+    "validation": {
+      "candombe": 1
+    }
+  },
+  "group_aware": false,
+  "name": "beat-transformer-mixed-source-smoke",
+  "policy": {
+    "exclude_datasets": [
+      "smc",
+      "gtzan"
+    ],
+    "purpose": "controlled smoke validation"
+  },
+  "recordings": {
+    "test": [],
+    "train": [
+      "asap/Bach_Fugue_bwv_846_Shi05M",
+      "simac/simac_Bernstein_conducts_Stravinsky_23-The_jovial_merchant_with_two_gypsy_girls"
+    ],
+    "validation": [
+      "candombe/zavala.muniz.2014_54"
+    ]
+  },
+  "schema": "beatlab.partition.v1",
+  "seed": 33855,
+  "sha256": "ec08561180e2cee0197a82e3aaca233aba7b53c913a72eedf86db71404477fb2"
+}

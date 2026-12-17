@@ -14,6 +14,32 @@ from DilatedTransformer import Demixed_DilatedTransformerModel
 from utils import infer_beat_with_DBN, infer_downbeat_with_DBN
 import madmom
 
+def native_downbeat_decode(tracker, activations):
+    """Pinned madmom DBN path with ragged-result-safe score selection."""
+    import itertools
+    from madmom.features.downbeats import _process_dbn
+    first=0
+    if tracker.threshold:
+        idx=np.nonzero(activations>=tracker.threshold)[0]
+        if idx.any(): first=max(first,int(np.min(idx))); last=min(len(activations),int(np.max(idx))+1)
+        else:last=first
+        activations=activations[first:last]
+    if not activations.any():return np.empty((0,2))
+    results=list(tracker.map(_process_dbn,zip(tracker.hmms,itertools.repeat(activations))))
+    best=int(np.argmax(np.asarray([float(r[1]) for r in results])))
+    path,_=results[best];st=tracker.hmms[best].transition_model.state_space;om=tracker.hmms[best].observation_model
+    beat_numbers=st.state_positions[path].astype(int)+1
+    if tracker.correct:
+        beat_range=om.pointers[path]>=1;idx=np.nonzero(np.diff(beat_range.astype(int)))[0]+1
+        if beat_range[0]:idx=np.r_[0,idx]
+        if beat_range[-1]:idx=np.r_[idx,beat_range.size]
+        beats=np.empty(0,dtype=int)
+        if idx.any():
+            for left,right in idx.reshape((-1,2)):
+                peak=np.argmax(activations[left:right])//2+left;beats=np.hstack((beats,peak))
+    else:beats=np.nonzero(np.diff(beat_numbers))[0]+1
+    return np.vstack(((beats+first)/float(tracker.fps),beat_numbers[beats])).T
+
 def main():
  p=argparse.ArgumentParser();p.add_argument('audio',type=Path);p.add_argument('--checkpoint',type=Path,required=True);p.add_argument('--repo-root',type=Path,default=ROOT);p.add_argument('--device',default='cuda:0');p.add_argument('--fold',type=int,default=0);p.add_argument('--output',type=Path,required=True);p.add_argument('--dmodel',type=int,default=256);p.add_argument('--nhead',type=int,default=8);p.add_argument('--d-hid',type=int,default=1024);p.add_argument('--nlayers',type=int,default=9);p.add_argument('--dropout',type=float,default=.1);p.add_argument('--attn-len',type=int,default=5);a=p.parse_args()
  if not torch.cuda.is_available(): raise RuntimeError('CUDA unavailable for Beat Transformer inference')
@@ -24,7 +50,9 @@ def main():
  with torch.no_grad(): pred,tempo=model(x)
  beat_tracker=madmom.features.beats.DBNBeatTrackingProcessor(min_bpm=55.,max_bpm=215.,fps=fps,transition_lambda=10,threshold=.05)
  downbeat_tracker=madmom.features.downbeats.DBNDownBeatTrackingProcessor(beats_per_bar=[3,4],min_bpm=55.,max_bpm=215.,fps=fps,transition_lambda=10)
- beat=beat_tracker(torch.sigmoid(pred[0,:,0]).cpu().numpy());downbeat=downbeat_tracker(np.stack([torch.sigmoid(pred[0,:,0]).cpu().numpy(),torch.sigmoid(pred[0,:,1]).cpu().numpy()],axis=-1))
+ beat_act=torch.sigmoid(pred[0,:,0]).cpu().numpy(); downbeat_act=torch.sigmoid(pred[0,:,1]).cpu().numpy()
+ beat=beat_tracker(beat_act)
+ downbeat=native_downbeat_decode(downbeat_tracker,np.stack([np.maximum(beat_act-downbeat_act,0),downbeat_act],axis=-1))
  a.output.parent.mkdir(parents=True,exist_ok=True);np.savez_compressed(a.output,beat_times_frames=beat,downbeat_times_frames=downbeat,tempo_logits=tempo[0].cpu().numpy(),tempo_bpm=int(torch.argmax(tempo[0]).item()),feature_shape=features.shape)
  print(json.dumps({'device':str(device),'feature_shape':list(features.shape),'beats':len(beat),'downbeats':len(downbeat),'output':str(a.output)}))
 if __name__=='__main__':main()

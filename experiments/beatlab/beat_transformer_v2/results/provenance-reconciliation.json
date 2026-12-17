@@ -1,0 +1,23 @@
+[
+  {
+    "recording_id": "asap/Bach_Fugue_bwv_846_Shi05M",
+    "training_feature_sha256": "aa98b2f8df711f1b0f2000e3c38f0aa97ca5f75ffeed88b8126229b66a565994",
+    "current_feature_sha256": "aa98b2f8df711f1b0f2000e3c38f0aa97ca5f75ffeed88b8126229b66a565994",
+    "tensor_content_unchanged": true,
+    "cache_identity_refreshed_for_implementation_hash": true
+  },
+  {
+    "recording_id": "candombe/zavala.muniz.2014_54",
+    "training_feature_sha256": "e48c9666db76707e9b8293c525514083aa6447b363593763989d1f82570472f9",
+    "current_feature_sha256": "e48c9666db76707e9b8293c525514083aa6447b363593763989d1f82570472f9",
+    "tensor_content_unchanged": true,
+    "cache_identity_refreshed_for_implementation_hash": true
+  },
+  {
+    "recording_id": "simac/simac_Bernstein_conducts_Stravinsky_23-The_jovial_merchant_with_two_gypsy_girls",
+    "training_feature_sha256": "c28d07c98002af88572a587fd14c8963a19794e8059a83299c627f526c9cf7a1",
+    "current_feature_sha256": "c28d07c98002af88572a587fd14c8963a19794e8059a83299c627f526c9cf7a1",
+    "tensor_content_unchanged": true,
+    "cache_identity_refreshed_for_implementation_hash": true
+  }
+]
