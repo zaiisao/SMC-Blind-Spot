@@ -9,10 +9,12 @@ from pathlib import Path
 
 from beatlab.adapters.base import RunContext
 from beatlab.adapters.native import BeatThisAdapter, ExploreThisAdapter, AlignBeatAdapter
+from beatlab.adapters.beat_transformer import BeatTransformerAdapter
 from beatlab.datasets.registry import read_registry
 from beatlab.partitions.engine import load_manifest
 
-ADAPTERS = {"beat_this": BeatThisAdapter, "explore_this": ExploreThisAdapter, "alignbeat": AlignBeatAdapter}
+ADAPTERS = {"beat_this": BeatThisAdapter, "explore_this": ExploreThisAdapter, "alignbeat": AlignBeatAdapter,
+            "beat_transformer": BeatTransformerAdapter}
 REGISTERED_MODELS = {name: {"status":"implemented", "adapter":cls.__name__} for name, cls in ADAPTERS.items()}
 
 def sha256_bytes(data: bytes) -> str:
@@ -45,6 +47,10 @@ def prepare_run(run, records, registry_sha256: str, project_root: Path) -> dict:
     output_dir=(project_root/run["output_dir"]/run["run_id"]).resolve()
     output_dir.mkdir(parents=True,exist_ok=True)
     config={**run["model_config"],"seed":run["seed"]}
+    if model == "beat_transformer":
+        config["python_executable"] = config.get("python_executable") or run.get("python_executable")
+        if not config.get("feature_cache"):
+            raise ValueError("Beat Transformer model config must specify feature_cache")
     context=RunContext(run["run_id"],project_root,output_dir,run["manifest"],config,records)
     native_data=adapter.prepare_data(context)
     command=adapter.training_command(context)
@@ -75,10 +81,21 @@ def prepare_run(run, records, registry_sha256: str, project_root: Path) -> dict:
         "native_training_command":command,"native_overlay_patch_version":"beatlab-native-paths-membership-no-test-v1",
         "output_directory":str(output_dir),"native_data_directory":str(native_data),
         "checkpoint_directory":str(output_dir/"checkpoints")}
+    if model == "beat_transformer":
+        from beatlab.features.beat_transformer import safe_id
+        cache_root = Path(config["feature_cache"]).expanduser().resolve()
+        provenance["feature_provenance"] = {
+            rid: json.loads((cache_root / safe_id(rid) / "demixed.json").read_text())
+            for rid in selected_ids if (cache_root / safe_id(rid) / "demixed.json").is_file()
+        }
+        provenance["native_overlay_patch_version"] = "beatlab-explicit-membership-native-targets-seeded-augment-v1"
     prov=output_dir/"provenance.json"; prov.write_text(json.dumps(provenance,sort_keys=True,indent=2)+"\n")
-    return {"run":run,"command":command,"requirements":adapter.environment_requirements(),
+    plan={"run":run,"command":command,"requirements":adapter.environment_requirements(),
         "output_dir":str(output_dir),"provenance":str(prov),"adapter":adapter.name,
         "native_data":str(native_data),"environment":adapter.execution_environment(context)}
+    if model == "beat_transformer" and config.get("compatibility_overlay"):
+        plan["runtime_pythonpath"]=[str(config["compatibility_overlay"])]
+    return plan
 
 def prepare_swarm(config, registry_path: str | Path, project_root: Path) -> list[dict]:
     registry_path=Path(registry_path)

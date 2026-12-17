@@ -101,8 +101,11 @@ def _run_job(job: dict[str, Any], gpu: str, project_root: Path) -> tuple[int, st
     # overlay to PYTHONPATH; reconstruct that small delta at launch time.
     overlay = Path(command[1]).parent.parent if len(command) > 1 else None
     if overlay is not None:
+        explicit_pythonpath = plan.get("runtime_pythonpath", [])
+        entries = [str(overlay)] + [str(x) for x in explicit_pythonpath]
         inherited_pythonpath = env.get("PYTHONPATH")
-        env["PYTHONPATH"] = str(overlay) + (os.pathsep + inherited_pythonpath if inherited_pythonpath else "")
+        if inherited_pythonpath: entries.append(inherited_pythonpath)
+        env["PYTHONPATH"] = os.pathsep.join(entries)
     env["CUDA_VISIBLE_DEVICES"] = gpu
     env["PYTHONUNBUFFERED"] = "1"
     log_path = Path(job["log"])

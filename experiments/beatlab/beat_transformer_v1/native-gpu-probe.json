@@ -1,0 +1,23 @@
+{
+  "device": "cuda:0",
+  "torch": "2.7.1+cu118",
+  "feature_shape": [
+    1600,
+    5,
+    128
+  ],
+  "result": [
+    {
+      "loss": 2.872694253921509,
+      "beat_loss": 2.8502933979034424,
+      "masked_downbeat": true,
+      "tempo_loss": 0.02240089513361454,
+      "grad_norm": 308.71875,
+      "output_shape": [
+        1,
+        1600,
+        2
+      ]
+    }
+  ]
+}

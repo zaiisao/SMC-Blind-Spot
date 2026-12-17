@@ -1,0 +1,85 @@
+{
+  "all_eligible_have_beat_this_feature_archive": true,
+  "beat_this_archives_total_TiB": 0.156,
+  "beat_this_archives_total_bytes": 171427549748,
+  "by_dataset": {
+    "asap": {
+      "beat_this_reconstruction": 4,
+      "original_audio_demix": 469
+    },
+    "ballroom": {
+      "beat_this_reconstruction": 685
+    },
+    "beatles": {
+      "beat_this_reconstruction": 180
+    },
+    "candombe": {
+      "beat_this_reconstruction": 35
+    },
+    "filosax": {
+      "beat_this_reconstruction": 48
+    },
+    "groove_midi": {
+      "original_audio_demix": 336
+    },
+    "guitarset": {
+      "original_audio_demix": 180
+    },
+    "hainsworth": {
+      "beat_this_reconstruction": 222
+    },
+    "harmonix": {
+      "beat_this_reconstruction": 911
+    },
+    "hjdb": {
+      "beat_this_reconstruction": 235
+    },
+    "jaah": {
+      "beat_this_reconstruction": 113
+    },
+    "rwc": {
+      "beat_this_reconstruction": 100,
+      "original_audio_demix": 126
+    },
+    "simac": {
+      "beat_this_reconstruction": 595
+    },
+    "tapcorrect": {
+      "beat_this_reconstruction": 21,
+      "original_audio_demix": 80
+    }
+  },
+  "coverage": {
+    "beat_this_reconstruction": 3149,
+    "original_audio_demix": 1191,
+    "unavailable": 0,
+    "verified_native_features": 0
+  },
+  "eligible_recordings": 4340,
+  "excluded_dataset_counts": {
+    "gtzan": 999,
+    "smc": 217
+  },
+  "expected_native_feature_cache_GiB": 71.97,
+  "expected_native_feature_cache_bytes": 77273085440,
+  "feature_shape_check": "one archive index pass; members are single-stem (T,128), not native (T,5,128)",
+  "full_corpus_preprocessing_estimate": "Not reported as a single exact value because complete source frame-duration metadata and representative reconstruction throughput were not measured; use inventory frame counts plus per-route measured throughput before scheduling.",
+  "measured_cache_samples": 4,
+  "measured_original_audio_demix_seconds": 34.32,
+  "measured_original_audio_frames_per_second": 548.08,
+  "measured_reconstruction_plus_demix_seconds": 34.42,
+  "native_feature_bundle": "data/demix_spectrogram_data.npz absent; no registry member with (T,5,128) shape",
+  "original_audio_demix_smoke_samples": 3,
+  "original_audio_feature_cache_bytes_for_smoke": 48156160,
+  "original_audio_frames_and_seconds_for_smoke": {
+    "frames": 18811,
+    "seconds": 436.79
+  },
+  "processing_cache_estimate": "native demixed cache per recording = frames*5*128*4 bytes; exact source audio durations/frames are measured during preprocessing",
+  "reconstructed_demix_smoke_samples": 1,
+  "reconstruction_smoke_settings": "seed=1729; Griffin-Lim=8 and mel inverse=20 (bounded smoke; production defaults are 64/80)",
+  "required_cache_formula": "float32 [T,5,128] = 2560*T bytes; plus reconstructed mono PCM24 WAV approximately 3*22050*duration bytes for 3-byte samples",
+  "source_audio_hours_at_22050_frames_1024_hop": 194.7,
+  "source_feature_frames_total": 30184799,
+  "storage_estimate": "Not reported as a false precise total; per-recording native cache formula is provided. Beat This input archives occupy 171,427,549,748 bytes (0.156 TiB)."
+}

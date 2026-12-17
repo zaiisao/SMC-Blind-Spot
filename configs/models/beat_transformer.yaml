@@ -1,0 +1,14 @@
+name: beat_transformer
+status: implemented
+feature_cache: /disk1/jaehoon/beat_transformer_cache
+hyperparameters:
+  dmodel: 256
+  nhead: 8
+  d_hid: 1024
+  nlayers: 9
+  dropout: 0.1
+  attn_len: 5
+  learning_rate: 0.001
+  epochs: 30
+  batch_size: 1
+  sample_seconds: 180
