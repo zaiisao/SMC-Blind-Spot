@@ -1,0 +1,50 @@
+environment_config: configs/environments/casm.yaml
+models:
+  - name: mscnn_casm
+    training_recipe: beatlab_controlled_shift_tolerant_bce_v1
+    augmentation: {}
+    hyperparameters:
+      epochs: 1
+      scheduler_epochs: 2
+      batch_size: 1
+      train_frames: 1500
+      learning_rate: 0.0003
+      weight_decay: 0.0001
+      tolerance: 3
+      allow_reduced_excerpt: true
+      model:
+        spect_dim: 128
+        channels: 16
+        n_layers: 3
+        kernel_sizes: [3, 5, 9]
+        dilation_cycle: [1, 2]
+        dropout: 0.1
+        sum_head: true
+  - name: tcn_casm
+    training_recipe: beatlab_controlled_shift_tolerant_bce_v1
+    augmentation: {}
+    hyperparameters:
+      epochs: 1
+      scheduler_epochs: 2
+      batch_size: 1
+      train_frames: 1500
+      learning_rate: 0.0003
+      weight_decay: 0.0001
+      tolerance: 3
+      allow_reduced_excerpt: true
+      model:
+        spect_dim: 128
+        channels: 8
+        kernel_size: 5
+        dilations: [1, 2, 4]
+        dropout: 0.1
+        sum_head: false
+        frequency_adapter: madmom_74
+        original_spect_dim: 74
+partitions:
+  - name: beat-transformer-mixed-source-smoke
+    manifest: experiments/beatlab/beat_transformer_v2/smoke-partition.json
+seeds: [1812]
+output_dir: /tmp/beatlab_casm_smoke
+gpu: true
+gpu_pool: ["0", "2"]

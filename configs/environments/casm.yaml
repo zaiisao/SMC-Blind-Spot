@@ -1,0 +1,3 @@
+models:
+  mscnn_casm: /home/sogang/mnt/db_2/anaconda3/envs/beatlab-beat-transformer/bin/python
+  tcn_casm: /home/sogang/mnt/db_2/anaconda3/envs/beatlab-beat-transformer/bin/python

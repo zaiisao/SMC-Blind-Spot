@@ -13,3 +13,6 @@
 [submodule "third-party/AlignBeat"]
 	path = third-party/AlignBeat
 	url = https://github.com/zaiisao/AlignBeat.git
+[submodule "third-party/casm-beat-tracking"]
+	path = third-party/casm-beat-tracking
+	url = https://github.com/zhanh-he/casm-beat-tracking.git

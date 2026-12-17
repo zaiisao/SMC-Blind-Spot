@@ -1,0 +1,821 @@
+{
+  "architecture_contract": {
+    "mscnn_casm": {
+      "default_parameters": 1266434,
+      "heads": [
+        "beat_logits",
+        "downbeat_logits"
+      ],
+      "input": "(batch,frames,128) log-Mel at 50fps",
+      "upstream_class": "CASM-pinned beat_this.model.multiscale_cnn.MultiscaleMultitaskCNN"
+    },
+    "tcn_casm": {
+      "default_parameters": 65962,
+      "heads": [
+        "beat_logits",
+        "downbeat_logits"
+      ],
+      "input": "(batch,frames,128) log-Mel, frequency interpolation to 74 bins",
+      "upstream_class": "CASM mirex_pipeline.tcn_model.BeatTCN (StructBeat/MIREX TCN)"
+    }
+  },
+  "beat_this_loss_source_revision": "c8c320e84f1a4e5b291327debe754734ea802afc",
+  "casm_submodule_revision": "e2366610089b0cf2033c9d3f8a27a0574ab3ca2a",
+  "controlled_training_recipe": "beatlab_controlled_shift_tolerant_bce_v1",
+  "decoder_verification": {
+    "casm_vs_dbn_raw_logits_identical_on_prior_smoke_checkpoint": true,
+    "madmom_numpy_ragged_fix": "first-max tie behavior preserved; adapter runtime-only",
+    "mscNN_direct_on_continued_checkpoint": true,
+    "raw_logits_retained": true,
+    "tcn_casm_on_mirex_reference": true,
+    "tcn_dbn_on_continued_checkpoint": true
+  },
+  "environment": {
+    "cuda_available": true,
+    "cuda_device_count": 4,
+    "device": "NVIDIA RTX A6000",
+    "python": "/home/sogang/mnt/db_2/anaconda3/envs/beatlab-beat-transformer/bin/python",
+    "torch": "2.7.1+cu118",
+    "used_gpu_pool": [
+      0,
+      2
+    ]
+  },
+  "feature_inventory": {
+    "aggregate_archive_bytes": 171427549748,
+    "all_models_fps": 50,
+    "all_models_input_bins": 128,
+    "archives": 14,
+    "base_shape_dtype_valid": 4340,
+    "datasets": [
+      "asap",
+      "ballroom",
+      "beatles",
+      "candombe",
+      "filosax",
+      "groove_midi",
+      "guitarset",
+      "hainsworth",
+      "harmonix",
+      "hjdb",
+      "jaah",
+      "rwc",
+      "simac",
+      "tapcorrect"
+    ],
+    "eligible_recordings": 4340,
+    "metadata_only_validation": true,
+    "recordings_with_all_variants": 4340,
+    "variants_per_recording": 22
+  },
+  "frontend_numeric_comparison": [
+    {
+      "mae": 0.0008755957242101431,
+      "max_abs_error": 0.041254594922065735,
+      "p99_abs_error": 0.005486235618591281,
+      "recording_id": "simac/simac_Bernstein_conducts_Stravinsky_23-The_jovial_merchant_with_two_gypsy_girls",
+      "shape": [
+        1001,
+        128
+      ]
+    },
+    {
+      "mae": 0.0012865772005170584,
+      "max_abs_error": 0.07752212882041931,
+      "p99_abs_error": 0.011950667202472686,
+      "recording_id": "candombe/zavala.muniz.2014_54",
+      "shape": [
+        7222,
+        128
+      ]
+    }
+  ],
+  "integration_fixes": [
+    "restored clean pinned Beat This loss source instead of importing its dirty local worktree",
+    "fixed atomic checkpoint temp filenames",
+    "checkpoint continuation now restores Python, NumPy, dataset, DataLoader and CUDA RNG state",
+    "patched madmom ragged candidate selection at runtime without changing upstream files"
+  ],
+  "known_limits": [
+    "CASM original training scripts and complete training hyperparameters are not publicly released; controlled training is not claimed as exact reproduction.",
+    "Released MIREX checkpoint metadata omits batch size and trainer/scheduler state.",
+    "No full training, full feature preprocessing, MDM, or SheetSage2 was run."
+  ],
+  "parent_revision_before_work": "2452d3822d32336699f8e33ebf2410275ff6bea4",
+  "partition": {
+    "excluded_by_policy": [
+      "smc",
+      "gtzan"
+    ],
+    "name": "beat-transformer-mixed-source-smoke",
+    "test": 0,
+    "train": {
+      "asap": 1,
+      "simac": 1
+    },
+    "training_has_beat_only_and_downbeat_annotated": true,
+    "validation": {
+      "candombe": 1
+    }
+  },
+  "released_reference_checkpoints": {
+    "models": {
+      "mscnn": {
+        "forward_shape": [
+          1,
+          1001
+        ],
+        "native_audio_inference": {
+          "beats": 29,
+          "decoder": "direct",
+          "downbeats": 13,
+          "file": "/tmp/beatlab-casm-checkpoints/mscnn-inference.npz",
+          "frames": 1001
+        },
+        "native_wrapper_logit_parity": {
+          "exact": true,
+          "frames": 1001,
+          "mae_beat": 0.0,
+          "mae_downbeat": 0.0,
+          "max_abs_beat": 0.0,
+          "max_abs_downbeat": 0.0
+        },
+        "path": "/tmp/beatlab-casm-checkpoints/mscnn-mirex.ckpt",
+        "sha256": "b097cf28de56884129fff16a5e3353ab06c939ecc3aed4c5b9c03d97b73d7f3d",
+        "state_dict_strict_load": true
+      },
+      "tcn": {
+        "forward_shape": [
+          1,
+          1001
+        ],
+        "native_audio_inference": {
+          "beats": 44,
+          "decoder": "casm",
+          "downbeats": 27,
+          "file": "/tmp/beatlab-casm-checkpoints/tcn-inference.npz",
+          "frames": 1001
+        },
+        "native_wrapper_logit_parity": {
+          "exact": true,
+          "frames": 1001,
+          "mae_beat": 0.0,
+          "mae_downbeat": 0.0,
+          "max_abs_beat": 0.0,
+          "max_abs_downbeat": 0.0
+        },
+        "path": "/tmp/beatlab-casm-checkpoints/tcn-mirex.ckpt",
+        "sha256": "151779e89ad3ba3b8a221ee7f166746cbb95a8aef78fa570eea75c85bd2c5bfe",
+        "state_dict_strict_load": true
+      }
+    },
+    "release": "CASM checkpoint packages 2026-10-07",
+    "url": "https://github.com/zhanh-he/casm-beat-tracking/releases/tag/casm-weights-2026-10-07",
+    "used_for_training": false
+  },
+  "scheduler_smoke": {
+    "continuation_queue": {
+      "created_at": "2026-12-17T22:29:23+00:00",
+      "gpu_pool": [
+        "0",
+        "2"
+      ],
+      "jobs": [
+        {
+          "attempts": 1,
+          "failure": null,
+          "finished_at": "2026-12-17T22:29:25+00:00",
+          "gpu": "0",
+          "log": "/tmp/beatlab_casm_cont_final/mscnn_casm-beat-transformer-mixed-source-smoke-s1812-d32b6a2a3ae9/logs/queue.log",
+          "model": "mscnn_casm",
+          "plan": {
+            "adapter": "mscnn_casm",
+            "command": [
+              "/disk4/anaconda3/envs/beatlab-beat-transformer/bin/python3.10",
+              "/home/sogang/jaehoon/Analyze-SMC/scripts/beatlab/casm_train.py",
+              "--architecture",
+              "mscnn",
+              "--manifest",
+              "/tmp/beatlab_casm_cont_final/mscnn_casm-beat-transformer-mixed-source-smoke-s1812-d32b6a2a3ae9/native_data/manifest.json",
+              "--output-dir",
+              "/tmp/beatlab_casm_cont_final/mscnn_casm-beat-transformer-mixed-source-smoke-s1812-d32b6a2a3ae9",
+              "--recipe",
+              "beatlab_controlled_shift_tolerant_bce_v1",
+              "--seed",
+              "1812",
+              "--config-json",
+              "{\"allow_reduced_excerpt\": true, \"augmentations\": {}, \"batch_size\": 1, \"epochs\": 2, \"learning_rate\": 0.0003, \"model\": {\"channels\": 16, \"dilation_cycle\": [1, 2], \"dropout\": 0.1, \"kernel_sizes\": [3, 5, 9], \"n_layers\": 3, \"spect_dim\": 128, \"sum_head\": true}, \"scheduler_epochs\": 2, \"tolerance\": 3, \"train_frames\": 1500, \"weight_decay\": 0.0001}",
+              "--resume",
+              "/tmp/beatlab_casm_smoke_final/mscnn_casm-beat-transformer-mixed-source-smoke-s1812-891bb33fe382/checkpoints/latest.pt"
+            ],
+            "native_data": "/tmp/beatlab_casm_cont_final/mscnn_casm-beat-transformer-mixed-source-smoke-s1812-d32b6a2a3ae9/native_data",
+            "output_dir": "/tmp/beatlab_casm_cont_final/mscnn_casm-beat-transformer-mixed-source-smoke-s1812-d32b6a2a3ae9",
+            "provenance": "/tmp/beatlab_casm_cont_final/mscnn_casm-beat-transformer-mixed-source-smoke-s1812-d32b6a2a3ae9/provenance.json",
+            "requirements": {
+              "feature_contract": "Beat This 128-bin log-Mel, 50 fps",
+              "native_repository": "/home/sogang/jaehoon/Analyze-SMC/third-party/casm-beat-tracking",
+              "python": "/disk4/anaconda3/envs/beatlab-beat-transformer/bin/python3.10",
+              "torch": "CUDA-enabled PyTorch"
+            },
+            "run": {
+              "gpu": true,
+              "manifest": {
+                "counts": {
+                  "test": {},
+                  "train": {
+                    "asap": 1,
+                    "simac": 1
+                  },
+                  "validation": {
+                    "candombe": 1
+                  }
+                },
+                "group_aware": false,
+                "name": "beat-transformer-mixed-source-smoke",
+                "policy": {
+                  "exclude_datasets": [
+                    "smc",
+                    "gtzan"
+                  ],
+                  "purpose": "controlled smoke validation"
+                },
+                "recordings": {
+                  "test": [],
+                  "train": [
+                    "asap/Bach_Fugue_bwv_846_Shi05M",
+                    "simac/simac_Bernstein_conducts_Stravinsky_23-The_jovial_merchant_with_two_gypsy_girls"
+                  ],
+                  "validation": [
+                    "candombe/zavala.muniz.2014_54"
+                  ]
+                },
+                "schema": "beatlab.partition.v1",
+                "seed": 33855,
+                "sha256": "ec08561180e2cee0197a82e3aaca233aba7b53c913a72eedf86db71404477fb2"
+              },
+              "manifest_sha256": "ec08561180e2cee0197a82e3aaca233aba7b53c913a72eedf86db71404477fb2",
+              "model": "mscnn_casm",
+              "model_config": {
+                "augmentation": {},
+                "hyperparameters": {
+                  "allow_reduced_excerpt": true,
+                  "batch_size": 1,
+                  "epochs": 2,
+                  "learning_rate": 0.0003,
+                  "model": {
+                    "channels": 16,
+                    "dilation_cycle": [
+                      1,
+                      2
+                    ],
+                    "dropout": 0.1,
+                    "kernel_sizes": [
+                      3,
+                      5,
+                      9
+                    ],
+                    "n_layers": 3,
+                    "spect_dim": 128,
+                    "sum_head": true
+                  },
+                  "scheduler_epochs": 2,
+                  "tolerance": 3,
+                  "train_frames": 1500,
+                  "weight_decay": 0.0001
+                },
+                "name": "mscnn_casm",
+                "python_executable": "/home/sogang/mnt/db_2/anaconda3/envs/beatlab-beat-transformer/bin/python",
+                "resume_checkpoint": "/tmp/beatlab_casm_smoke_final/mscnn_casm-beat-transformer-mixed-source-smoke-s1812-891bb33fe382/checkpoints/latest.pt",
+                "training_recipe": "beatlab_controlled_shift_tolerant_bce_v1"
+              },
+              "output_dir": "/tmp/beatlab_casm_cont_final",
+              "parent_revision": "2452d3822d32336699f8e33ebf2410275ff6bea4",
+              "partition": {
+                "manifest": "experiments/beatlab/beat_transformer_v2/smoke-partition.json",
+                "name": "beat-transformer-mixed-source-smoke"
+              },
+              "registry_sha256": "57855c669518290643ac662039690af2c74c614220501f2c98150b8906592dfb",
+              "run_id": "mscnn_casm-beat-transformer-mixed-source-smoke-s1812-d32b6a2a3ae9",
+              "seed": 1812,
+              "upstream_revision": "e2366610089b0cf2033c9d3f8a27a0574ab3ca2a"
+            },
+            "runtime_pythonpath": [
+              "/home/sogang/jaehoon/Analyze-SMC/third-party/casm-beat-tracking/mirex2026/third_party/beat_this",
+              "/home/sogang/jaehoon/Analyze-SMC/third-party/casm-beat-tracking/mirex2026",
+              "/home/sogang/jaehoon/Analyze-SMC/third-party/casm-beat-tracking/casm/src"
+            ]
+          },
+          "returncode": 0,
+          "run_id": "mscnn_casm-beat-transformer-mixed-source-smoke-s1812-d32b6a2a3ae9",
+          "started_at": "2026-12-17T22:29:23+00:00",
+          "status": "succeeded"
+        },
+        {
+          "attempts": 1,
+          "failure": null,
+          "finished_at": "2026-12-17T22:29:25+00:00",
+          "gpu": "2",
+          "log": "/tmp/beatlab_casm_cont_final/tcn_casm-beat-transformer-mixed-source-smoke-s1812-b92dcd14bd41/logs/queue.log",
+          "model": "tcn_casm",
+          "plan": {
+            "adapter": "tcn_casm",
+            "command": [
+              "/disk4/anaconda3/envs/beatlab-beat-transformer/bin/python3.10",
+              "/home/sogang/jaehoon/Analyze-SMC/scripts/beatlab/casm_train.py",
+              "--architecture",
+              "tcn",
+              "--manifest",
+              "/tmp/beatlab_casm_cont_final/tcn_casm-beat-transformer-mixed-source-smoke-s1812-b92dcd14bd41/native_data/manifest.json",
+              "--output-dir",
+              "/tmp/beatlab_casm_cont_final/tcn_casm-beat-transformer-mixed-source-smoke-s1812-b92dcd14bd41",
+              "--recipe",
+              "beatlab_controlled_shift_tolerant_bce_v1",
+              "--seed",
+              "1812",
+              "--config-json",
+              "{\"allow_reduced_excerpt\": true, \"augmentations\": {}, \"batch_size\": 1, \"epochs\": 2, \"learning_rate\": 0.0003, \"model\": {\"channels\": 8, \"dilations\": [1, 2, 4], \"dropout\": 0.1, \"frequency_adapter\": \"madmom_74\", \"kernel_size\": 5, \"original_spect_dim\": 74, \"spect_dim\": 128, \"sum_head\": false}, \"scheduler_epochs\": 2, \"tolerance\": 3, \"train_frames\": 1500, \"weight_decay\": 0.0001}",
+              "--resume",
+              "/tmp/beatlab_casm_smoke_final/tcn_casm-beat-transformer-mixed-source-smoke-s1812-65ea7d8c3d94/checkpoints/latest.pt"
+            ],
+            "native_data": "/tmp/beatlab_casm_cont_final/tcn_casm-beat-transformer-mixed-source-smoke-s1812-b92dcd14bd41/native_data",
+            "output_dir": "/tmp/beatlab_casm_cont_final/tcn_casm-beat-transformer-mixed-source-smoke-s1812-b92dcd14bd41",
+            "provenance": "/tmp/beatlab_casm_cont_final/tcn_casm-beat-transformer-mixed-source-smoke-s1812-b92dcd14bd41/provenance.json",
+            "requirements": {
+              "feature_contract": "Beat This 128-bin log-Mel, 50 fps",
+              "native_repository": "/home/sogang/jaehoon/Analyze-SMC/third-party/casm-beat-tracking",
+              "python": "/disk4/anaconda3/envs/beatlab-beat-transformer/bin/python3.10",
+              "torch": "CUDA-enabled PyTorch"
+            },
+            "run": {
+              "gpu": true,
+              "manifest": {
+                "counts": {
+                  "test": {},
+                  "train": {
+                    "asap": 1,
+                    "simac": 1
+                  },
+                  "validation": {
+                    "candombe": 1
+                  }
+                },
+                "group_aware": false,
+                "name": "beat-transformer-mixed-source-smoke",
+                "policy": {
+                  "exclude_datasets": [
+                    "smc",
+                    "gtzan"
+                  ],
+                  "purpose": "controlled smoke validation"
+                },
+                "recordings": {
+                  "test": [],
+                  "train": [
+                    "asap/Bach_Fugue_bwv_846_Shi05M",
+                    "simac/simac_Bernstein_conducts_Stravinsky_23-The_jovial_merchant_with_two_gypsy_girls"
+                  ],
+                  "validation": [
+                    "candombe/zavala.muniz.2014_54"
+                  ]
+                },
+                "schema": "beatlab.partition.v1",
+                "seed": 33855,
+                "sha256": "ec08561180e2cee0197a82e3aaca233aba7b53c913a72eedf86db71404477fb2"
+              },
+              "manifest_sha256": "ec08561180e2cee0197a82e3aaca233aba7b53c913a72eedf86db71404477fb2",
+              "model": "tcn_casm",
+              "model_config": {
+                "augmentation": {},
+                "hyperparameters": {
+                  "allow_reduced_excerpt": true,
+                  "batch_size": 1,
+                  "epochs": 2,
+                  "learning_rate": 0.0003,
+                  "model": {
+                    "channels": 8,
+                    "dilations": [
+                      1,
+                      2,
+                      4
+                    ],
+                    "dropout": 0.1,
+                    "frequency_adapter": "madmom_74",
+                    "kernel_size": 5,
+                    "original_spect_dim": 74,
+                    "spect_dim": 128,
+                    "sum_head": false
+                  },
+                  "scheduler_epochs": 2,
+                  "tolerance": 3,
+                  "train_frames": 1500,
+                  "weight_decay": 0.0001
+                },
+                "name": "tcn_casm",
+                "python_executable": "/home/sogang/mnt/db_2/anaconda3/envs/beatlab-beat-transformer/bin/python",
+                "resume_checkpoint": "/tmp/beatlab_casm_smoke_final/tcn_casm-beat-transformer-mixed-source-smoke-s1812-65ea7d8c3d94/checkpoints/latest.pt",
+                "training_recipe": "beatlab_controlled_shift_tolerant_bce_v1"
+              },
+              "output_dir": "/tmp/beatlab_casm_cont_final",
+              "parent_revision": "2452d3822d32336699f8e33ebf2410275ff6bea4",
+              "partition": {
+                "manifest": "experiments/beatlab/beat_transformer_v2/smoke-partition.json",
+                "name": "beat-transformer-mixed-source-smoke"
+              },
+              "registry_sha256": "57855c669518290643ac662039690af2c74c614220501f2c98150b8906592dfb",
+              "run_id": "tcn_casm-beat-transformer-mixed-source-smoke-s1812-b92dcd14bd41",
+              "seed": 1812,
+              "upstream_revision": "e2366610089b0cf2033c9d3f8a27a0574ab3ca2a"
+            },
+            "runtime_pythonpath": [
+              "/home/sogang/jaehoon/Analyze-SMC/third-party/casm-beat-tracking/mirex2026/third_party/beat_this",
+              "/home/sogang/jaehoon/Analyze-SMC/third-party/casm-beat-tracking/mirex2026",
+              "/home/sogang/jaehoon/Analyze-SMC/third-party/casm-beat-tracking/casm/src"
+            ]
+          },
+          "returncode": 0,
+          "run_id": "tcn_casm-beat-transformer-mixed-source-smoke-s1812-b92dcd14bd41",
+          "started_at": "2026-12-17T22:29:23+00:00",
+          "status": "succeeded"
+        }
+      ],
+      "schema": "beatlab.queue.v2",
+      "updated_at": "2026-12-17T22:29:25+00:00"
+    },
+    "first_epoch_queue": {
+      "created_at": "2026-12-17T22:28:58+00:00",
+      "gpu_pool": [
+        "0",
+        "2"
+      ],
+      "jobs": [
+        {
+          "attempts": 1,
+          "failure": null,
+          "finished_at": "2026-12-17T22:29:01+00:00",
+          "gpu": "0",
+          "log": "/tmp/beatlab_casm_smoke_final/mscnn_casm-beat-transformer-mixed-source-smoke-s1812-891bb33fe382/logs/queue.log",
+          "model": "mscnn_casm",
+          "plan": {
+            "adapter": "mscnn_casm",
+            "command": [
+              "/disk4/anaconda3/envs/beatlab-beat-transformer/bin/python3.10",
+              "/home/sogang/jaehoon/Analyze-SMC/scripts/beatlab/casm_train.py",
+              "--architecture",
+              "mscnn",
+              "--manifest",
+              "/tmp/beatlab_casm_smoke_final/mscnn_casm-beat-transformer-mixed-source-smoke-s1812-891bb33fe382/native_data/manifest.json",
+              "--output-dir",
+              "/tmp/beatlab_casm_smoke_final/mscnn_casm-beat-transformer-mixed-source-smoke-s1812-891bb33fe382",
+              "--recipe",
+              "beatlab_controlled_shift_tolerant_bce_v1",
+              "--seed",
+              "1812",
+              "--config-json",
+              "{\"allow_reduced_excerpt\": true, \"augmentations\": {}, \"batch_size\": 1, \"epochs\": 1, \"learning_rate\": 0.0003, \"model\": {\"channels\": 16, \"dilation_cycle\": [1, 2], \"dropout\": 0.1, \"kernel_sizes\": [3, 5, 9], \"n_layers\": 3, \"spect_dim\": 128, \"sum_head\": true}, \"scheduler_epochs\": 2, \"tolerance\": 3, \"train_frames\": 1500, \"weight_decay\": 0.0001}"
+            ],
+            "native_data": "/tmp/beatlab_casm_smoke_final/mscnn_casm-beat-transformer-mixed-source-smoke-s1812-891bb33fe382/native_data",
+            "output_dir": "/tmp/beatlab_casm_smoke_final/mscnn_casm-beat-transformer-mixed-source-smoke-s1812-891bb33fe382",
+            "provenance": "/tmp/beatlab_casm_smoke_final/mscnn_casm-beat-transformer-mixed-source-smoke-s1812-891bb33fe382/provenance.json",
+            "requirements": {
+              "feature_contract": "Beat This 128-bin log-Mel, 50 fps",
+              "native_repository": "/home/sogang/jaehoon/Analyze-SMC/third-party/casm-beat-tracking",
+              "python": "/disk4/anaconda3/envs/beatlab-beat-transformer/bin/python3.10",
+              "torch": "CUDA-enabled PyTorch"
+            },
+            "run": {
+              "gpu": true,
+              "manifest": {
+                "counts": {
+                  "test": {},
+                  "train": {
+                    "asap": 1,
+                    "simac": 1
+                  },
+                  "validation": {
+                    "candombe": 1
+                  }
+                },
+                "group_aware": false,
+                "name": "beat-transformer-mixed-source-smoke",
+                "policy": {
+                  "exclude_datasets": [
+                    "smc",
+                    "gtzan"
+                  ],
+                  "purpose": "controlled smoke validation"
+                },
+                "recordings": {
+                  "test": [],
+                  "train": [
+                    "asap/Bach_Fugue_bwv_846_Shi05M",
+                    "simac/simac_Bernstein_conducts_Stravinsky_23-The_jovial_merchant_with_two_gypsy_girls"
+                  ],
+                  "validation": [
+                    "candombe/zavala.muniz.2014_54"
+                  ]
+                },
+                "schema": "beatlab.partition.v1",
+                "seed": 33855,
+                "sha256": "ec08561180e2cee0197a82e3aaca233aba7b53c913a72eedf86db71404477fb2"
+              },
+              "manifest_sha256": "ec08561180e2cee0197a82e3aaca233aba7b53c913a72eedf86db71404477fb2",
+              "model": "mscnn_casm",
+              "model_config": {
+                "augmentation": {},
+                "hyperparameters": {
+                  "allow_reduced_excerpt": true,
+                  "batch_size": 1,
+                  "epochs": 1,
+                  "learning_rate": 0.0003,
+                  "model": {
+                    "channels": 16,
+                    "dilation_cycle": [
+                      1,
+                      2
+                    ],
+                    "dropout": 0.1,
+                    "kernel_sizes": [
+                      3,
+                      5,
+                      9
+                    ],
+                    "n_layers": 3,
+                    "spect_dim": 128,
+                    "sum_head": true
+                  },
+                  "scheduler_epochs": 2,
+                  "tolerance": 3,
+                  "train_frames": 1500,
+                  "weight_decay": 0.0001
+                },
+                "name": "mscnn_casm",
+                "python_executable": "/home/sogang/mnt/db_2/anaconda3/envs/beatlab-beat-transformer/bin/python",
+                "training_recipe": "beatlab_controlled_shift_tolerant_bce_v1"
+              },
+              "output_dir": "/tmp/beatlab_casm_smoke_final",
+              "parent_revision": "2452d3822d32336699f8e33ebf2410275ff6bea4",
+              "partition": {
+                "manifest": "experiments/beatlab/beat_transformer_v2/smoke-partition.json",
+                "name": "beat-transformer-mixed-source-smoke"
+              },
+              "registry_sha256": "57855c669518290643ac662039690af2c74c614220501f2c98150b8906592dfb",
+              "run_id": "mscnn_casm-beat-transformer-mixed-source-smoke-s1812-891bb33fe382",
+              "seed": 1812,
+              "upstream_revision": "e2366610089b0cf2033c9d3f8a27a0574ab3ca2a"
+            },
+            "runtime_pythonpath": [
+              "/home/sogang/jaehoon/Analyze-SMC/third-party/casm-beat-tracking/mirex2026/third_party/beat_this",
+              "/home/sogang/jaehoon/Analyze-SMC/third-party/casm-beat-tracking/mirex2026",
+              "/home/sogang/jaehoon/Analyze-SMC/third-party/casm-beat-tracking/casm/src"
+            ]
+          },
+          "returncode": 0,
+          "run_id": "mscnn_casm-beat-transformer-mixed-source-smoke-s1812-891bb33fe382",
+          "started_at": "2026-12-17T22:28:58+00:00",
+          "status": "succeeded"
+        },
+        {
+          "attempts": 1,
+          "failure": null,
+          "finished_at": "2026-12-17T22:29:01+00:00",
+          "gpu": "2",
+          "log": "/tmp/beatlab_casm_smoke_final/tcn_casm-beat-transformer-mixed-source-smoke-s1812-65ea7d8c3d94/logs/queue.log",
+          "model": "tcn_casm",
+          "plan": {
+            "adapter": "tcn_casm",
+            "command": [
+              "/disk4/anaconda3/envs/beatlab-beat-transformer/bin/python3.10",
+              "/home/sogang/jaehoon/Analyze-SMC/scripts/beatlab/casm_train.py",
+              "--architecture",
+              "tcn",
+              "--manifest",
+              "/tmp/beatlab_casm_smoke_final/tcn_casm-beat-transformer-mixed-source-smoke-s1812-65ea7d8c3d94/native_data/manifest.json",
+              "--output-dir",
+              "/tmp/beatlab_casm_smoke_final/tcn_casm-beat-transformer-mixed-source-smoke-s1812-65ea7d8c3d94",
+              "--recipe",
+              "beatlab_controlled_shift_tolerant_bce_v1",
+              "--seed",
+              "1812",
+              "--config-json",
+              "{\"allow_reduced_excerpt\": true, \"augmentations\": {}, \"batch_size\": 1, \"epochs\": 1, \"learning_rate\": 0.0003, \"model\": {\"channels\": 8, \"dilations\": [1, 2, 4], \"dropout\": 0.1, \"frequency_adapter\": \"madmom_74\", \"kernel_size\": 5, \"original_spect_dim\": 74, \"spect_dim\": 128, \"sum_head\": false}, \"scheduler_epochs\": 2, \"tolerance\": 3, \"train_frames\": 1500, \"weight_decay\": 0.0001}"
+            ],
+            "native_data": "/tmp/beatlab_casm_smoke_final/tcn_casm-beat-transformer-mixed-source-smoke-s1812-65ea7d8c3d94/native_data",
+            "output_dir": "/tmp/beatlab_casm_smoke_final/tcn_casm-beat-transformer-mixed-source-smoke-s1812-65ea7d8c3d94",
+            "provenance": "/tmp/beatlab_casm_smoke_final/tcn_casm-beat-transformer-mixed-source-smoke-s1812-65ea7d8c3d94/provenance.json",
+            "requirements": {
+              "feature_contract": "Beat This 128-bin log-Mel, 50 fps",
+              "native_repository": "/home/sogang/jaehoon/Analyze-SMC/third-party/casm-beat-tracking",
+              "python": "/disk4/anaconda3/envs/beatlab-beat-transformer/bin/python3.10",
+              "torch": "CUDA-enabled PyTorch"
+            },
+            "run": {
+              "gpu": true,
+              "manifest": {
+                "counts": {
+                  "test": {},
+                  "train": {
+                    "asap": 1,
+                    "simac": 1
+                  },
+                  "validation": {
+                    "candombe": 1
+                  }
+                },
+                "group_aware": false,
+                "name": "beat-transformer-mixed-source-smoke",
+                "policy": {
+                  "exclude_datasets": [
+                    "smc",
+                    "gtzan"
+                  ],
+                  "purpose": "controlled smoke validation"
+                },
+                "recordings": {
+                  "test": [],
+                  "train": [
+                    "asap/Bach_Fugue_bwv_846_Shi05M",
+                    "simac/simac_Bernstein_conducts_Stravinsky_23-The_jovial_merchant_with_two_gypsy_girls"
+                  ],
+                  "validation": [
+                    "candombe/zavala.muniz.2014_54"
+                  ]
+                },
+                "schema": "beatlab.partition.v1",
+                "seed": 33855,
+                "sha256": "ec08561180e2cee0197a82e3aaca233aba7b53c913a72eedf86db71404477fb2"
+              },
+              "manifest_sha256": "ec08561180e2cee0197a82e3aaca233aba7b53c913a72eedf86db71404477fb2",
+              "model": "tcn_casm",
+              "model_config": {
+                "augmentation": {},
+                "hyperparameters": {
+                  "allow_reduced_excerpt": true,
+                  "batch_size": 1,
+                  "epochs": 1,
+                  "learning_rate": 0.0003,
+                  "model": {
+                    "channels": 8,
+                    "dilations": [
+                      1,
+                      2,
+                      4
+                    ],
+                    "dropout": 0.1,
+                    "frequency_adapter": "madmom_74",
+                    "kernel_size": 5,
+                    "original_spect_dim": 74,
+                    "spect_dim": 128,
+                    "sum_head": false
+                  },
+                  "scheduler_epochs": 2,
+                  "tolerance": 3,
+                  "train_frames": 1500,
+                  "weight_decay": 0.0001
+                },
+                "name": "tcn_casm",
+                "python_executable": "/home/sogang/mnt/db_2/anaconda3/envs/beatlab-beat-transformer/bin/python",
+                "training_recipe": "beatlab_controlled_shift_tolerant_bce_v1"
+              },
+              "output_dir": "/tmp/beatlab_casm_smoke_final",
+              "parent_revision": "2452d3822d32336699f8e33ebf2410275ff6bea4",
+              "partition": {
+                "manifest": "experiments/beatlab/beat_transformer_v2/smoke-partition.json",
+                "name": "beat-transformer-mixed-source-smoke"
+              },
+              "registry_sha256": "57855c669518290643ac662039690af2c74c614220501f2c98150b8906592dfb",
+              "run_id": "tcn_casm-beat-transformer-mixed-source-smoke-s1812-65ea7d8c3d94",
+              "seed": 1812,
+              "upstream_revision": "e2366610089b0cf2033c9d3f8a27a0574ab3ca2a"
+            },
+            "runtime_pythonpath": [
+              "/home/sogang/jaehoon/Analyze-SMC/third-party/casm-beat-tracking/mirex2026/third_party/beat_this",
+              "/home/sogang/jaehoon/Analyze-SMC/third-party/casm-beat-tracking/mirex2026",
+              "/home/sogang/jaehoon/Analyze-SMC/third-party/casm-beat-tracking/casm/src"
+            ]
+          },
+          "returncode": 0,
+          "run_id": "tcn_casm-beat-transformer-mixed-source-smoke-s1812-65ea7d8c3d94",
+          "started_at": "2026-12-17T22:28:58+00:00",
+          "status": "succeeded"
+        }
+      ],
+      "schema": "beatlab.queue.v2",
+      "updated_at": "2026-12-17T22:29:01+00:00"
+    },
+    "runs": {
+      "mscnn_casm": {
+        "continued_epoch_queue": {
+          "checkpoint": "/tmp/beatlab_casm_cont_final/mscnn_casm-beat-transformer-mixed-source-smoke-s1812-d32b6a2a3ae9/checkpoints/latest.pt",
+          "checkpoint_sha256": "8820a9fda1e6c7290455cee44691e21c439bd1674b31f70461d5a9e11a28b6e4",
+          "epoch": 2,
+          "gpu": "0",
+          "history": [
+            {
+              "device": "cuda",
+              "epoch": 2,
+              "lr": 0.0,
+              "train_loss": 9.345896005630493,
+              "validation_loss": 49.03615951538086
+            }
+          ],
+          "log": "/tmp/beatlab_casm_cont_final/mscnn_casm-beat-transformer-mixed-source-smoke-s1812-d32b6a2a3ae9/logs/queue.log",
+          "numpy_dataset_rng_restored": true,
+          "optimizer_slots_after": 43,
+          "optimizer_slots_before": 43,
+          "parameter_tensor_count": 71,
+          "resume_source": "/tmp/beatlab_casm_smoke_final/mscnn_casm-beat-transformer-mixed-source-smoke-s1812-891bb33fe382/checkpoints/latest.pt",
+          "run_id": "mscnn_casm-beat-transformer-mixed-source-smoke-s1812-d32b6a2a3ae9",
+          "status": "succeeded",
+          "summed_parameter_delta_l2": 32.026244005857734,
+          "updated_parameter_tensors": 71
+        },
+        "inference": {
+          "beats": 108,
+          "decoder": "direct",
+          "downbeats": 96,
+          "file": "/tmp/beatlab_casm_cont_final/mscnn_casm-beat-transformer-mixed-source-smoke-s1812-d32b6a2a3ae9/inference.npz",
+          "frames": 1001,
+          "raw_logits_present": true
+        },
+        "one_epoch_queue": {
+          "checkpoint": "/tmp/beatlab_casm_smoke_final/mscnn_casm-beat-transformer-mixed-source-smoke-s1812-891bb33fe382/checkpoints/latest.pt",
+          "checkpoint_sha256": "c44553da0f06b3c14c48f2b20528ee054b12f8c6d3c01b2845e355b065a57979",
+          "gpu": "0",
+          "history": [
+            {
+              "device": "cuda",
+              "epoch": 1,
+              "lr": 0.00015,
+              "train_loss": 9.490517377853394,
+              "validation_loss": 89.74877166748047
+            }
+          ],
+          "log": "/tmp/beatlab_casm_smoke_final/mscnn_casm-beat-transformer-mixed-source-smoke-s1812-891bb33fe382/logs/queue.log",
+          "run_id": "mscnn_casm-beat-transformer-mixed-source-smoke-s1812-891bb33fe382",
+          "status": "succeeded"
+        }
+      },
+      "tcn_casm": {
+        "continued_epoch_queue": {
+          "checkpoint": "/tmp/beatlab_casm_cont_final/tcn_casm-beat-transformer-mixed-source-smoke-s1812-b92dcd14bd41/checkpoints/latest.pt",
+          "checkpoint_sha256": "8651a88035a228da94976718289dcafbedf98ab1f13124f31ff6e30bb1a48694",
+          "epoch": 2,
+          "gpu": "2",
+          "history": [
+            {
+              "device": "cuda",
+              "epoch": 2,
+              "lr": 0.0,
+              "train_loss": 1.617180347442627,
+              "validation_loss": 3.2555012702941895
+            }
+          ],
+          "log": "/tmp/beatlab_casm_cont_final/tcn_casm-beat-transformer-mixed-source-smoke-s1812-b92dcd14bd41/logs/queue.log",
+          "numpy_dataset_rng_restored": true,
+          "optimizer_slots_after": 34,
+          "optimizer_slots_before": 34,
+          "parameter_tensor_count": 34,
+          "resume_source": "/tmp/beatlab_casm_smoke_final/tcn_casm-beat-transformer-mixed-source-smoke-s1812-65ea7d8c3d94/checkpoints/latest.pt",
+          "run_id": "tcn_casm-beat-transformer-mixed-source-smoke-s1812-b92dcd14bd41",
+          "status": "succeeded",
+          "summed_parameter_delta_l2": 0.05891211170819588,
+          "updated_parameter_tensors": 34
+        },
+        "inference": {
+          "beats": 20,
+          "decoder": "dbn",
+          "downbeats": 7,
+          "file": "/tmp/beatlab_casm_cont_final/tcn_casm-beat-transformer-mixed-source-smoke-s1812-b92dcd14bd41/inference.npz",
+          "frames": 1001,
+          "raw_logits_present": true
+        },
+        "one_epoch_queue": {
+          "checkpoint": "/tmp/beatlab_casm_smoke_final/tcn_casm-beat-transformer-mixed-source-smoke-s1812-65ea7d8c3d94/checkpoints/latest.pt",
+          "checkpoint_sha256": "a5656ffac01a77ffec3b178d9edec58d08a86ccf0f8cbf9d0a3abc31717806f4",
+          "gpu": "2",
+          "history": [
+            {
+              "device": "cuda",
+              "epoch": 1,
+              "lr": 0.00015,
+              "train_loss": 1.631406307220459,
+              "validation_loss": 3.262392044067383
+            }
+          ],
+          "log": "/tmp/beatlab_casm_smoke_final/tcn_casm-beat-transformer-mixed-source-smoke-s1812-65ea7d8c3d94/logs/queue.log",
+          "run_id": "tcn_casm-beat-transformer-mixed-source-smoke-s1812-65ea7d8c3d94",
+          "status": "succeeded"
+        }
+      }
+    }
+  },
+  "schema": "beatlab.mscnn-tcn-runtime-validation.v1",
+  "tests": {
+    "casm_adapter_and_runtime": "8 passed",
+    "commands": [
+      "python -m unittest tests.test_casm_adapters tests.test_casm_runtime -v",
+      "python -m unittest tests.test_beatlab -v"
+    ],
+    "existing_beatlab_suite": "13 passed"
+  }
+}

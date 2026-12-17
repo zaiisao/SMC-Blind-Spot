@@ -1,0 +1,10 @@
+Command: /home/sogang/mnt/db_2/anaconda3/envs/beatlab-beat-transformer/bin/python -m unittest tests.test_casm_adapters tests.test_casm_runtime -v
+Result: 8 tests passed.
+
+Command: /home/sogang/mnt/db_2/anaconda3/envs/beatlab-beat-transformer/bin/python -m unittest tests.test_beatlab -v
+Result: 13 tests passed, including actual native BeatDataModule membership.
+
+GPU runtime: RTX A6000 devices 0 and 2; torch 2.7.1+cu118; CUDA available.
+Queue smoke: MSCNN one epoch succeeded; TCN one epoch succeeded.
+Queued continuation: MSCNN resumed to epoch 2; TCN resumed to epoch 2.
+Checkpoint inference: MSCNN direct decoding succeeded; TCN madmom DBN decoding succeeded.

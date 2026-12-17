@@ -1,0 +1,21 @@
+name: tcn_casm
+training_recipe: beatlab_controlled_shift_tolerant_bce_v1
+hyperparameters:
+  epochs: 100
+  batch_size: 1
+  train_frames: 1500
+  learning_rate: 0.0003
+  weight_decay: 0.0001
+  tolerance: 3
+  max_pos_weight: 100
+  gradient_clip: 1.0
+  model:
+    spect_dim: 128
+    channels: 20
+    kernel_size: 5
+    dilations: [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024]
+    dropout: 0.15
+    sum_head: false
+    frequency_adapter: madmom_74
+    original_spect_dim: 74
+augmentation: {}
