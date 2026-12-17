@@ -1,4 +1,5 @@
 data_dir: data/beatlab/native-source
+environment_config: environments/research.yaml
 output_dir: experiments/beatlab
 gpu: true
 seeds: [0, 1]

@@ -1,0 +1,11 @@
+# Existing GPU-enabled research environments on the BeatLab server.
+# Python executable paths are explicit so planning from the desktop/system
+# interpreter still runs the native entry point in the model's environment.
+models:
+  beat_this: /home/sogang/mnt/db_2/anaconda3/envs/analyze-smc/bin/python
+  explore_this: /home/sogang/mnt/db_1/anaconda3/envs/explore-this/bin/python
+  alignbeat: /home/sogang/mnt/db_1/anaconda3/envs/alignbeat/bin/python
+
+assets:
+  annotations: /home/sogang/jaehoon/Analyze-SMC/third-party/beat_this_annotations
+  features: /disk1/jaehoon/beat_this_spect/done

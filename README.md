@@ -149,7 +149,7 @@ The reference adapter expects `third-party/beat_this`; annotation import reads `
 ### Import and inspect annotations
 
 ```bash
-beatlab dataset import --annotations third-party/beat_this_annotations --audio-root /datasets/audio --feature-root /datasets/beat-this-features --output data/beatlab/recordings.jsonl
+beatlab dataset import --environment-config environments/research.yaml --output data/beatlab/recordings.jsonl
 beatlab dataset inspect data/beatlab/recordings.jsonl
 ```
 
@@ -176,6 +176,8 @@ beatlab swarm run configs/swarms/example.yaml --registry data/beatlab/recordings
 beatlab swarm run configs/swarms/example.yaml --registry data/beatlab/recordings.jsonl --execute
 ```
 
-Planning loads and hash-checks the registry and manifest, resolves annotation and feature paths from the registry, validates all native augmentation feature variants, prepares the native tree, and writes run provenance. `swarm run` only executes with `--execute`. The adapters use isolated runtime overlays built from each pinned submodule object, leaving upstream worktrees untouched. Beat This, Explore This and AlignBeat share Beat This's feature representation; their pinned preprocessing implementations have matching SHA-256 hashes. Each keeps its native training script, model and training objective. See [reports/BEATLAB_V0.1.md](reports/BEATLAB_V0.1.md) for verification and limits.
+Planning loads and hash-checks the registry and manifest, resolves annotation and feature paths from the registry, validates all native augmentation feature variants, prepares the native tree, and writes run provenance. `swarm run` only executes with `--execute`. The adapters use isolated runtime overlays built from each pinned submodule object, leaving upstream worktrees untouched. The server's existing Python environments and data roots are configured in [environments/research.yaml](environments/research.yaml). Beat This, Explore This and AlignBeat share Beat This's feature representation; their pinned preprocessing implementations have matching SHA-256 hashes. Each keeps its native training script, model and training objective. See [reports/BEATLAB_V0.1.md](reports/BEATLAB_V0.1.md) for verification and limits.
 
 Run `python3 -m unittest tests.test_beatlab -v`. The actual native data module check runs when Torch, NumPy and PyTorch Lightning are installed.
+
+For an empirical native one-batch gradient check, use the per-model interpreters and overlays configured in [environments/research.yaml](environments/research.yaml), then run [`scripts/beatlab/native_gradient_smoke.py`](scripts/beatlab/native_gradient_smoke.py). Results are recorded in [reports/BEATLAB_NATIVE_GPU_VALIDATION.md](reports/BEATLAB_NATIVE_GPU_VALIDATION.md).

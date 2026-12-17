@@ -100,9 +100,17 @@ class NativeBeatTrackingAdapter:
         default_repo, self.package_name, self.native_dataset_module = MODEL_SOURCES[name]
         self.name = name
         self.repository = Path(repository or default_repo).resolve()
+        self._active_python = None
 
     def environment_requirements(self):
-        return {"python": ">=3.10", "native_repository": str(self.repository), "gpu": "cuda"}
+        return {"python": str(self._python_executable()), "native_repository": str(self.repository), "gpu": "cuda"}
+
+    def _python_executable(self) -> Path:
+        configured = self._active_python or sys.executable
+        executable = Path(configured).expanduser().resolve()
+        if not executable.is_file() or not os.access(executable, os.X_OK):
+            raise FileNotFoundError(f"configured research Python is missing or not executable: {executable}")
+        return executable
 
     @staticmethod
     def _native_feature_variants(hyperparameters: dict[str, Any]) -> list[str]:
@@ -240,8 +248,9 @@ class NativeBeatTrackingAdapter:
         return out
 
     def training_command(self, context: RunContext):
+        self._active_python = context.config.get("python_executable")
         overlay, revision = self._runtime_overlay(context)
-        command = [sys.executable, str(overlay / "launch_scripts/train.py"),
+        command = [str(self._python_executable()), str(overlay / "launch_scripts/train.py"),
                    "--data-dir", str(context.output_dir / "native_data"),
                    "--checkpoint-dir", str(context.output_dir / "checkpoints"),
                    "--test-dataset", "", "--no-test-after-training",
@@ -268,7 +277,7 @@ class NativeBeatTrackingAdapter:
             hyper["base_model"] = str(Path(checkpoint).expanduser().resolve())
         elif self.name == "beat_this" and initialization != "scratch":
             raise ValueError("Beat This only supports scratch initialization; use resume_checkpoint to resume a Beat This run")
-        unexpected_top = set(context.config) - {"name", "hyperparameters", "seed", "initialization"}
+        unexpected_top = set(context.config) - {"name", "hyperparameters", "seed", "initialization", "python_executable"}
         top_conflicts = sorted(PARTITION_CONTROL_OVERRIDES & unexpected_top)
         if top_conflicts:
             raise ValueError(f"model settings override explicit partition membership: {top_conflicts}")

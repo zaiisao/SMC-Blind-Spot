@@ -1,5 +1,6 @@
 import json
 import tempfile
+import subprocess
 import unittest
 import zipfile
 from pathlib import Path
@@ -53,6 +54,22 @@ class BeatLabTests(unittest.TestCase):
         self.assertEqual(records[0].original_fold, 3)
         self.assertEqual(Path(records[0].annotation_path), ann / "annotations/beats/song.beats")
         self.assertEqual(Path(records[0].feature_path), feature_root / "set.npz")
+
+    def test_pinned_import_ignores_untracked_annotation_directories(self):
+        repo=self.root/"annotation-repo"
+        for dataset in ("tracked","local-only"):
+            folder=repo/dataset
+            (folder/"annotations/beats").mkdir(parents=True)
+            (folder/"info.json").write_text('{"has_downbeats": false}')
+            (folder/"annotations/beats/song.beats").write_text("0.1\n")
+        subprocess.run(["git","-C",str(repo),"init"],check=True,capture_output=True)
+        subprocess.run(["git","-C",str(repo),"config","user.email","beatlab@test.invalid"],check=True)
+        subprocess.run(["git","-C",str(repo),"config","user.name","BeatLab Test"],check=True)
+        subprocess.run(["git","-C",str(repo),"add","tracked"],check=True)
+        subprocess.run(["git","-C",str(repo),"commit","-m","fixture"],check=True,capture_output=True)
+        revision=subprocess.check_output(["git","-C",str(repo),"rev-parse","HEAD"],text=True).strip()
+        records=BeatThisImporter(repo,revision).import_all()
+        self.assertEqual([r.recording_id for r in records],["tracked/song"])
 
     def test_registry_duplicates_and_missing_assets(self):
         rec = record(self.root, "d", "a")

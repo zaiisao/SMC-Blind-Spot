@@ -52,8 +52,9 @@ AlignBeat preprocessing modules have identical SHA-256 `5aaeefa811c2fd1340c8a452
 
 ## Verification
 
-Runtime checks, exact command output, and dependency limitations are recorded in
-[BEATLAB_RUNTIME_VALIDATION.md](BEATLAB_RUNTIME_VALIDATION.md). The actual
-upstream `BeatDataModule` parity test is present but skipped when native
-dependencies are unavailable. Full trainer execution, checkpoint loading, and
-inference remain unverified until run in the project's supported environment.
+Initial system-Python checks are recorded in
+[BEATLAB_RUNTIME_VALIDATION.md](BEATLAB_RUNTIME_VALIDATION.md). Native GPU
+dataset, forward, loss, and backward checks for all three architectures were
+subsequently completed in the existing research environments; see
+[BEATLAB_NATIVE_GPU_VALIDATION.md](BEATLAB_NATIVE_GPU_VALIDATION.md). Full
+training, checkpoint writing/loading, and inference remain unverified.

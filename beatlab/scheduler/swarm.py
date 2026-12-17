@@ -25,8 +25,11 @@ def expand(config, *, manifest_contents=None, parent_revision="unknown", registr
     """Expand model x partition x seed; identity includes complete manifest."""
     runs=[]; manifest_contents=manifest_contents or {}; upstream_revisions=upstream_revisions or {}
     for model, partition, seed in itertools.product(config["models"], config["partitions"], config.get("seeds", [0])):
+        model_config=dict(model)
+        configured_python=config.get("environments",{}).get(model["name"])
+        if configured_python: model_config["python_executable"]=configured_python
         manifest=manifest_contents[partition["name"]]
-        resolved={"model":model["name"], "model_config":model, "partition":partition,
+        resolved={"model":model["name"], "model_config":model_config, "partition":partition,
                   "manifest":manifest, "manifest_sha256":manifest["sha256"], "seed":seed,
                   "gpu":config.get("gpu",True), "output_dir":config["output_dir"],
                   "parent_revision":parent_revision, "registry_sha256":registry_sha256,

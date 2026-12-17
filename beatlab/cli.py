@@ -17,10 +17,11 @@ def main(argv=None):
     commands=parser.add_subparsers(dest="command",required=True)
     dataset=commands.add_parser("dataset").add_subparsers(dest="action",required=True)
     imp=dataset.add_parser("import")
-    imp.add_argument("--annotations",default="third-party/beat_this_annotations")
+    imp.add_argument("--annotations")
     imp.add_argument("--revision",default="c3c47fd37d3074d9f8119f18bbf460f909609f22")
     imp.add_argument("--output",default="data/beatlab/recordings.jsonl")
     imp.add_argument("--audio-root"); imp.add_argument("--feature-root")
+    imp.add_argument("--environment-config",help="load annotation and feature roots from a research environment YAML")
     inspect=dataset.add_parser("inspect"); inspect.add_argument("registry")
     partition=commands.add_parser("partition").add_subparsers(dest="action",required=True)
     create=partition.add_parser("create"); create.add_argument("registry"); create.add_argument("--config",required=True); create.add_argument("--output",required=True)
@@ -31,7 +32,15 @@ def main(argv=None):
         sp.add_argument("--execute",action="store_true",help="execute native training commands; otherwise only prepare and print")
     args=parser.parse_args(argv)
     if args.command=="dataset" and args.action=="import":
-        records=BeatThisImporter(args.annotations,args.revision,args.audio_root,args.feature_root).import_all()
+        assets={}
+        if args.environment_config:
+            env_path=Path(args.environment_config)
+            if not env_path.is_absolute(): env_path=PROJECT_ROOT/env_path
+            assets=yaml.safe_load(env_path.read_text()).get("assets",{})
+        annotations=args.annotations or assets.get("annotations","third-party/beat_this_annotations")
+        audio_root=args.audio_root or assets.get("audio")
+        feature_root=args.feature_root or assets.get("features")
+        records=BeatThisImporter(annotations,args.revision,audio_root,feature_root).import_all()
         Path(args.output).parent.mkdir(parents=True,exist_ok=True); write_registry(records,args.output)
         print(json.dumps({"recordings":len(records),"output":args.output})); return 0
     if args.command=="dataset":
@@ -47,6 +56,12 @@ def main(argv=None):
         records=read_registry(args.registry) if args.registry else None
         print(json.dumps(load_manifest(args.manifest,records),indent=2)); return 0
     config=yaml.safe_load(Path(args.config).read_text())
+    environment_config=config.pop("environment_config",None)
+    if environment_config:
+        env_path=Path(environment_config)
+        if not env_path.is_absolute(): env_path=PROJECT_ROOT/env_path
+        env_data=yaml.safe_load(env_path.read_text())
+        config["environments"]=env_data["models"]
     plans=prepare_swarm(config,args.registry,PROJECT_ROOT)
     for plan in plans:
         print(json.dumps({k:v for k,v in plan.items() if k!="environment"},indent=2))

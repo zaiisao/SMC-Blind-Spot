@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 import json
 from pathlib import Path
+import subprocess
 from typing import Any, Iterable
 
 
@@ -45,8 +46,11 @@ class BeatThisImporter:
 
     def import_all(self) -> list[Recording]:
         records = []
+        tracked_beats = self._tracked_beat_paths()
         for info_path in sorted(self.root.glob("*/info.json")):
             dataset = info_path.parent.name
+            if tracked_beats is not None and dataset not in {p.split("/", 1)[0] for p in tracked_beats}:
+                continue
             info = json.loads(info_path.read_text())
             folds: dict[str, int] = {}
             split = info_path.parent / "8-folds.split"
@@ -56,6 +60,8 @@ class BeatThisImporter:
                     if len(parts) >= 2:
                         folds[parts[0]] = int(parts[1])
             for ann_path in sorted((info_path.parent / "annotations/beats").glob("*.beats")):
+                if tracked_beats is not None and ann_path.relative_to(self.root).as_posix() not in tracked_beats:
+                    continue
                 times, positions = [], []
                 for line in ann_path.read_text().splitlines():
                     cols = line.split()
@@ -83,6 +89,28 @@ class BeatThisImporter:
                     grouping={"dataset": dataset},
                 ))
         return records
+
+    def _tracked_beat_paths(self) -> set[str] | None:
+        """Limit imports to the selected Git collection revision when available."""
+        try:
+            dirty = subprocess.run(
+                ["git", "-C", str(self.root), "diff", "--quiet", self.revision, "--"],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
+            listing = subprocess.run(
+                ["git", "-C", str(self.root), "ls-tree", "-r", "--name-only", self.revision],
+                check=True, capture_output=True, text=True,
+            )
+        except (OSError, subprocess.CalledProcessError):
+            return None
+        if dirty.returncode:
+            raise ValueError(f"annotation checkout has tracked changes relative to pinned revision {self.revision}")
+        return {
+            line for line in listing.stdout.splitlines()
+            if len(line.split("/")) >= 4
+            and line.split("/", 3)[1:3] == ["annotations", "beats"]
+            and line.endswith(".beats")
+        }
 
     @staticmethod
     def _asset_path(root: Path | None, dataset: str, stem: str) -> Path | None:
