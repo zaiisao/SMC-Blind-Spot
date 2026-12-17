@@ -33,12 +33,17 @@ def _archive_member_identity(archive_path: Path, member_key: str):
     import zipfile
     stat=archive_path.stat()
     with zipfile.ZipFile(archive_path) as archive:
-        info=archive.getinfo(member_key + ".npy")
+        member=member_key + ".npy"
+        info=archive.getinfo(member)
         central_dir=archive.start_dir
+        member_hash=hashlib.sha256()
+        with archive.open(member) as stream:
+            for chunk in iter(lambda: stream.read(1024*1024), b""):
+                member_hash.update(chunk)
         return {"archive": str(archive_path.resolve()), "archive_size": stat.st_size,
                 "archive_mtime_ns": stat.st_mtime_ns, "archive_central_directory_offset": central_dir,
                 "member": member_key, "member_crc32": f"{info.CRC:08x}",
-                "member_size": info.file_size}
+                "member_size": info.file_size, "member_sha256": member_hash.hexdigest()}
 
 
 def _pipeline_implementation_identity():

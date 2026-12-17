@@ -77,22 +77,25 @@
   "measured_production_cache_samples": 3,
   "measured_production_route_seconds": {
     "asap/Bach_Fugue_bwv_846_Shi05M": {
-      "demixing_seconds": 8.10294178314507,
-      "reconstruction_seconds": 1.7964390248525888,
+      "demixing_seconds": 8.058753073913977,
+      "elapsed_seconds": 9.89723285404034,
+      "reconstruction_seconds": 1.838479780126363,
       "source": "beat_this_spectrogram_reconstruction",
-      "source_frames": 7380
+      "source_member_sha256": "d223fb06eaffbcbbcc06dce8dc52255b8bd71dc62c36fc1f800c10f0f3c1f4cf"
     },
     "candombe/zavala.muniz.2014_54": {
-      "demixing_seconds": 4.107673811959103,
+      "demixing_seconds": 4.157509787008166,
+      "elapsed_seconds": 4.157509787008166,
       "reconstruction_seconds": 0.0,
-      "source": "original_audio",
-      "source_frames": 7222
+      "source": "original",
+      "source_member_sha256": null
     },
     "simac/simac_Bernstein_conducts_Stravinsky_23-The_jovial_merchant_with_two_gypsy_girls": {
-      "demixing_seconds": 0.6947441613301635,
-      "reconstruction_seconds": 0.17002725880593061,
+      "demixing_seconds": 0.6732062511146069,
+      "elapsed_seconds": 0.8679192599374801,
+      "reconstruction_seconds": 0.19471300882287323,
       "source": "beat_this_spectrogram_reconstruction",
-      "source_frames": 1001
+      "source_member_sha256": "408ac71a716981a6a6c521e7dbd589f2f0ea99dd809ef1398455214980b2f023"
     }
   },
   "measured_reconstruction_plus_demix_seconds": 34.42,
