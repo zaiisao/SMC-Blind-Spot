@@ -1,0 +1,54 @@
+{
+  "experiment_id": "beat-this-to-beat-transformer-reconstruction-v1",
+  "implementation_parent_commit": "efefe86d6d0747764805f49de081472899ad6060",
+  "beat_this_parent_pin": "c8c320e84f1a4e5b291327debe754734ea802afc",
+  "beat_this_annotations_parent_pin": "c3c47fd37d3074d9f8119f18bbf460f909609f22",
+  "beat_this_inspected_source_commit": "c8c320e84f1a4e5b291327debe754734ea802afc",
+  "beat_this_active_submodule_commit": "b95c8ab0c58c2d9fcfd40508ae8dffbc05ac4f5c",
+  "beat_transformer_commit": "063667fc9e4e11507f9d76dc1154d9db953a85eb",
+  "beat_transformer_fold_0_checkpoint": {
+    "path": "third-party/Beat-Transformer/checkpoint/fold_0_trf_param.pt",
+    "sha256": "1940a5034bb2bb7860c1a3219d359906913be88c915f6135a5ce8382c239d738"
+  },
+  "spleeter": {
+    "version": "2.4.2",
+    "model_dir": "pretrained_models/5stems",
+    "model_index_sha256": "b20377789eb084cb5ac78d141a1d480dfdbf8c796ecc554a9b8e4376cd3cee20",
+    "model_data_sha256": "aace47a9eacc62e6fda823cee92ba45375b48e65b7c69713b91a7fa9d87ae920"
+  },
+  "research_environment": {
+    "python": "/home/sogang/mnt/db_2/anaconda3/envs/analyze-smc/bin/python",
+    "packages": {
+      "torch": "2.7.1+cu118",
+      "torchaudio": "2.7.1+cu118",
+      "tensorflow": "2.12.1",
+      "spleeter": "2.4.2",
+      "librosa": "0.11.0",
+      "soxr": "1.0.0",
+      "soundfile": "0.13.1"
+    },
+    "torch_cuda_available": true,
+    "visible_cuda_device_count": 4,
+    "requested_device": "cuda:2",
+    "device_name": "NVIDIA RTX A6000"
+  },
+  "metric_environment": {
+    "python": "/home/sogang/mnt/db_2/anaconda3/envs/wavebeat/bin/python",
+    "madmom": "0.16.1",
+    "mir_eval": "0.8.2",
+    "numpy": "1.19.5"
+  },
+  "manifest": {
+    "path": "configs/beatlab/experiments/beat_this_bt_reconstruction/recordings.json",
+    "sha256": "9bb50005a5884546e8189e69564c9ae7899dcf5754a9d90c67882cd1b96a0bb6",
+    "recordings": 100
+  },
+  "run_output_dir": "/disk1/jaehoon/beatlab_experiments/beat_this_bt_reconstruction_v3",
+  "training_launched": false,
+  "notes": [
+    "fold 0 used for all conditions; the selected evaluation datasets are absent from the native Beat Transformer training audio lists.",
+    "the pretrained checkpoint training corpus does include SMC and GTZAN; no SMC/GTZAN recordings, annotations, or features are in this evaluation manifest.",
+    "native Beat Transformer training script lists Ballroom, GTZAN, Hainsworth, SMC, Harmonix, and Carnatic/Carnetic data; no selected test dataset appears in those lists.",
+    "the Beat This active submodule checkout has local modifications; reconstruction settings were inspected from the pinned source commit and no Beat This code was imported by the reconstruction."
+  ]
+}

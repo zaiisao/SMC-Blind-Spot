@@ -1,0 +1,57 @@
+experiment_id: beat-this-to-beat-transformer-reconstruction-v1
+manifest: recordings.json
+manifest_sha256: 9bb50005a5884546e8189e69564c9ae7899dcf5754a9d90c67882cd1b96a0bb6
+selection_seed: 20261217
+excluded_datasets: [smc, gtzan]
+conditions:
+  A: original_audio
+  B: native_beat_this_mono_22050_then_resample_44100
+  C: reconstructed_beat_this_logmel_then_resample_44100
+reconstruction:
+  source: pinned Beat This LogMelSpect at c8c320e
+  sample_rate: 22050
+  n_fft: 1024
+  hop_length: 441
+  n_mels: 128
+  f_min: 30
+  f_max: 11000
+  mel_scale: slaney
+  power: 1
+  normalized: frame_length
+  centered: true
+  pad_mode: reflect
+  log_multiplier: 1000
+  mel_inverse: multiplicative_nonnegative_least_squares
+  mel_iterations: 80
+  griffin_lim_iterations: 64
+  random_seed: 1729
+beat_transformer:
+  repository: third-party/Beat-Transformer
+  revision: 063667fc9e4e11507f9d76dc1154d9db953a85eb
+  checkpoint_dir: third-party/Beat-Transformer/checkpoint
+  inference: frozen; no parameter updates
+  sample_rate: 44100
+  spleeter_stems: [vocals, piano, drums, bass, other]
+  n_fft: 4096
+  hop_length: 1024
+  mel_bins: 128
+  f_min: 30
+  f_max: 11000
+  mel_power: 2
+  input_normalization: librosa.power_to_db(ref=max)_per_stem
+  model: {attn_len: 5, instr: 5, ntoken: 2, dmodel: 256, nhead: 8, d_hid: 1024, nlayers: 9, norm_first: true}
+  held_out_fold_preference: Beat Transformer native eight-fold recording list when available
+metrics:
+  bootstrap_replicates: 10000
+  bootstrap_seed: 20261218
+annotation_revision: c3c47fd37d3074d9f8119f18bbf460f909609f22
+selected_recordings: 100
+selected_datasets: [asap, candombe, groove_midi, guitarset, rwc, simac, tapcorrect]
+research_environment:
+  python: /home/sogang/mnt/db_2/anaconda3/envs/analyze-smc/bin/python
+  inference_device: cuda:2
+  spleeter_model: pretrained_models/5stems
+checkpoint_training_corpus_note: >-
+  Native fold 0 training data includes SMC and GTZAN. Neither dataset is in
+  the frozen evaluation manifest; all seven evaluated datasets are absent from
+  the native training audio lists. The pretrained weights are unchanged.

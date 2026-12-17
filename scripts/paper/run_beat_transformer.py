@@ -214,7 +214,7 @@ def get_bt_model(fold: int) -> torch.nn.Module:
 
 
 @torch.no_grad()
-def run_beat_transformer(wav_path: Path, fold: int):
+def run_beat_transformer(wav_path: Path, fold: int, return_specs: bool = False):
     """Run Beat Transformer on a single track with its held-out fold checkpoint.
     Returns: beat_act (T,), downbeat_act (T,), tempo_logits (300,), tempo_bpm (float)
     """
@@ -226,6 +226,8 @@ def run_beat_transformer(wav_path: Path, fold: int):
     downbeat_act = torch.sigmoid(pred[0, :, 1]).detach().cpu().numpy()
     t_logits = tempo_logits[0].detach().cpu().numpy()  # (300,)
     tempo_bpm = float(int(np.argmax(t_logits)))  # index == BPM (integer)
+    if return_specs:
+        return beat_act, downbeat_act, t_logits, tempo_bpm, specs
     return beat_act, downbeat_act, t_logits, tempo_bpm
 
 
