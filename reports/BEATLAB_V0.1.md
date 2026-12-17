@@ -14,7 +14,7 @@ The clean parent-pinned Beat This trainer has no arbitrary data-root or
 checkpoint-directory options, hardcodes GTZAN as the held-out dataset, and
 always calls `trainer.test` after fitting. BeatLab generates an isolated
 runtime overlay from that exact Git object and applies the versioned
-`beatlab-native-paths-membership-no-test-v1` adaptation. It adds CLI options for
+`beatlab-native-paths-membership-no-test-safe-resume-v2` adaptation. It adds CLI options for
 data and checkpoint directories, makes the native held-out dataset configurable,
 and gates post-fit testing behind a Boolean option. BeatLab passes an empty
 held-out dataset and disables post-fit testing. The `PLBeatThis`, native
@@ -48,13 +48,15 @@ Both adapters now use the shared data/provenance/runtime integration while
 invoking their own pinned native training scripts. AlignBeat scratch
 initialization is the default; checkpoint initialization supports its native
 encoder or full-model loading flags. The pinned Beat This, Explore This, and
-AlignBeat preprocessing modules have identical SHA-256 `5aaeefa811c2fd1340c8a45233af4c2e814720b65c2124e59e78538fed03b3bc`, supporting the shared feature-layout adapter. This verifies source identity for preprocessing, not successful full training for these architectures.
+AlignBeat preprocessing modules have identical SHA-256 `5aaeefa811c2fd1340c8a45233af4c2e814720b65c2124e59e78538fed03b3bc`, supporting the shared feature-layout adapter. This verifies source identity for preprocessing. Each adapter has also completed bounded one-epoch GPU training, checkpoint continuation, and native inference smoke checks; full production training remains unlaunched.
 
 ## Verification
 
 Initial system-Python checks are recorded in
 [BEATLAB_RUNTIME_VALIDATION.md](BEATLAB_RUNTIME_VALIDATION.md). Native GPU
-dataset, forward, loss, and backward checks for all three architectures were
-subsequently completed in the existing research environments; see
-[BEATLAB_NATIVE_GPU_VALIDATION.md](BEATLAB_NATIVE_GPU_VALIDATION.md). Full
-training, checkpoint writing/loading, and inference remain unverified.
+dataset, forward, loss, and backward checks are in
+[BEATLAB_NATIVE_GPU_VALIDATION.md](BEATLAB_NATIVE_GPU_VALIDATION.md).
+Concurrent one-epoch execution, checkpoint writing/loading and continuation,
+native inference, and the production dry-run are documented in
+[BEATLAB_QUEUE_PRODUCTION_VALIDATION.md](BEATLAB_QUEUE_PRODUCTION_VALIDATION.md).
+Full SMC-excluded production training remains unlaunched.

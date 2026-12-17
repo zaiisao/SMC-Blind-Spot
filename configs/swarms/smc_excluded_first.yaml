@@ -1,0 +1,48 @@
+# Initial one-seed production matrix. Planning prepares native trees but does
+# not train; queue execution requires an explicit --execute flag.
+environment_config: environments/research.yaml
+output_dir: experiments/beatlab/smc-excluded-first
+gpu: true
+gpu_pool: [0, 1, 2, 3]
+seeds: [0]
+models:
+  - name: beat_this
+    hyperparameters:
+      batch_size: 8
+      max_epochs: 100
+      val_frequency: 5
+      train_length: 1500
+      transformer_dim: 512
+      n_layers: 6
+      accumulate_grad_batches: 8
+      warmup_steps: 1000
+      length_based_oversampling_factor: 0.65
+      compile: []
+  - name: explore_this
+    hyperparameters:
+      batch_size: 8
+      max_epochs: 100
+      val_frequency: 5
+      train_length: 1500
+      transformer_dim: 512
+      n_layers: 6
+      accumulate_grad_batches: 8
+      warmup_steps: 1000
+      length_based_oversampling_factor: 0.65
+      compile: []
+  - name: alignbeat
+    initialization: scratch
+    hyperparameters:
+      batch_size: 8
+      max_epochs: 20
+      val_frequency: 5
+      train_length: 1500
+      transformer_dim: 512
+      n_layers: 6
+      accumulate_grad_batches: 8
+      warmup_steps: 1000
+      length_based_oversampling_factor: 0.65
+      compile: []
+partitions:
+  - name: smc_blind_spot
+    manifest: configs/partitions/smc_blind_spot.json

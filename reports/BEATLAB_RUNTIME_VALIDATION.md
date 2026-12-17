@@ -46,9 +46,10 @@ ModuleNotFoundError: No module named 'torch'
 Thus command-line compatibility is verified against the pinned source by
 generating and compiling the adapted script and checking its parser flags, but
 the native process could not start in this environment. Full native
-DataModule parity, model initialization, training, checkpoint output, and
-inference remain unverified until run with the declared Python version and
-upstream dependencies.
+At this historical system-Python checkpoint, native DataModule parity, model
+initialization, training, checkpoint output, and inference were still
+unverified. They were subsequently exercised in the declared research
+environments; see [BEATLAB_QUEUE_PRODUCTION_VALIDATION.md](BEATLAB_QUEUE_PRODUCTION_VALIDATION.md).
 
 ## Repository state
 

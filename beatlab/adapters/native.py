@@ -22,7 +22,7 @@ from typing import Any
 
 from beatlab.adapters.base import RunContext
 
-PATCH_VERSION = "beatlab-native-paths-membership-no-test-v1"
+PATCH_VERSION = "beatlab-native-paths-membership-no-test-safe-resume-v2"
 MODEL_SOURCES = {
     "beat_this": ("third-party/beat_this", "beat_this", "beat_this"),
     "explore_this": ("third-party/explore_this", "explore_this", "explore_this"),
@@ -75,6 +75,14 @@ def _patched_train_script(source: str) -> str:
         ('test_dataset="gtzan",', 'test_dataset=args.test_dataset,'),
         ('    trainer.test(pl_model, datamodule)', '    if args.test_after_training:\n        trainer.test(pl_model, datamodule)'),
         (
+            '    trainer.fit(pl_model, datamodule, ckpt_path=args.resume_checkpoint)',
+            '    if args.resume_checkpoint:\n'
+            '        # Keep Lightning\'s weights-only loader while permitting the\n'
+            '        # pathlib.PosixPath value stored in BeatLab checkpoints.\n'
+            '        torch.serialization.add_safe_globals([type(Path())])\n'
+            '    trainer.fit(pl_model, datamodule, ckpt_path=args.resume_checkpoint)',
+        ),
+        (
             '    parser.add_argument("--name", type=str, default="")',
             '    parser.add_argument("--name", type=str, default="")\n'
             '    parser.add_argument("--data-dir", type=str, default="")\n'
@@ -101,6 +109,7 @@ class NativeBeatTrackingAdapter:
         self.name = name
         self.repository = Path(repository or default_repo).resolve()
         self._active_python = None
+        self._feature_archive_cache: dict[str, set[str]] = {}
 
     def environment_requirements(self):
         return {"python": str(self._python_executable()), "native_repository": str(self.repository), "gpu": "cuda"}
@@ -127,11 +136,15 @@ class NativeBeatTrackingAdapter:
             raise FileNotFoundError(f"recording {recording.recording_id} has no existing feature_path in registry: {recording.feature_path}")
         variants = self._native_feature_variants(hyperparameters)
         if path.suffix == ".npz":
-            if not zipfile.is_zipfile(path): raise ValueError(f"feature archive is not a valid NPZ: {path}")
-            with zipfile.ZipFile(path) as archive:
-                entries = {info.filename for info in archive.infolist()}
-                compressed = [i.filename for i in archive.infolist() if i.filename.endswith(".npy") and i.compress_type != zipfile.ZIP_STORED]
-                if compressed: raise ValueError(f"Beat This requires uncompressed NPZ features; compressed members in {path}: {compressed[:5]}")
+            cache_key = str(path.resolve())
+            entries = self._feature_archive_cache.get(cache_key)
+            if entries is None:
+                if not zipfile.is_zipfile(path): raise ValueError(f"feature archive is not a valid NPZ: {path}")
+                with zipfile.ZipFile(path) as archive:
+                    entries = {info.filename for info in archive.infolist()}
+                    compressed = [i.filename for i in archive.infolist() if i.filename.endswith(".npy") and i.compress_type != zipfile.ZIP_STORED]
+                    if compressed: raise ValueError(f"Beat This requires uncompressed NPZ features; compressed members in {path}: {compressed[:5]}")
+                self._feature_archive_cache[cache_key] = entries
             stem = recording.recording_id.split("/", 1)[1]
             missing = [f"{stem}/{name}" for name in variants if f"{stem}/{name}" not in entries]
             if missing: raise FileNotFoundError(f"missing Beat This feature variants for {recording.recording_id} in {path}: {missing}")

@@ -42,4 +42,7 @@ and retry failed jobs from their persisted commands and run directories. If
 the scheduler is interrupted while a job is marked running, resume stops with
 an explicit error rather than potentially starting a duplicate process; inspect
 the recorded log and process before taking recovery action. Queue execution
-itself was not used for these three sequential smoke runs.
+itself was not used for these three sequential smoke runs. The subsequent
+three-GPU concurrent queue run, checkpoint-based continuation, native
+inference, production partition coverage, and production-sized dry-run are in
+[BEATLAB_QUEUE_PRODUCTION_VALIDATION.md](BEATLAB_QUEUE_PRODUCTION_VALIDATION.md).

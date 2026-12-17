@@ -1,4 +1,14 @@
 name: alignbeat
-status: registered_only
+status: implemented
 initialization: scratch
-reason: upstream source unavailable for inspection; scratch initialization remains to be validated
+hyperparameters:
+  batch_size: 8
+  max_epochs: 20
+  val_frequency: 5
+  train_length: 1500
+  transformer_dim: 512
+  n_layers: 6
+  accumulate_grad_batches: 8
+  warmup_steps: 1000
+  length_based_oversampling_factor: 0.65
+  compile: []

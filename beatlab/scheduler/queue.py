@@ -11,7 +11,7 @@ import tempfile
 from typing import Any
 
 
-QUEUE_SCHEMA = "beatlab.queue.v1"
+QUEUE_SCHEMA = "beatlab.queue.v2"
 
 
 def _now() -> str:
@@ -36,7 +36,20 @@ def _atomic_json(path: Path, value: dict[str, Any]) -> None:
 def load_queue(path: str | Path) -> dict[str, Any]:
     queue_path = Path(path)
     state = json.loads(queue_path.read_text())
-    if state.get("schema") != QUEUE_SCHEMA or not isinstance(state.get("jobs"), list):
+    if not isinstance(state.get("jobs"), list):
+        raise ValueError(f"unsupported or malformed BeatLab queue state: {queue_path}")
+    if state.get("schema") == "beatlab.queue.v1":
+        # Earlier queue states embedded NativeAdapter.execution_environment,
+        # which inherited the caller's full environment. Scrub that payload
+        # before exposing or resuming the old queue.
+        for job in state["jobs"]:
+            plan = job.get("plan")
+            if isinstance(plan, dict):
+                plan.pop("environment", None)
+        state["schema"] = QUEUE_SCHEMA
+        state["updated_at"] = _now()
+        _atomic_json(queue_path, state)
+    elif state.get("schema") != QUEUE_SCHEMA:
         raise ValueError(f"unsupported or malformed BeatLab queue state: {queue_path}")
     return state
 
@@ -62,6 +75,9 @@ def queue_status(path: str | Path) -> dict[str, Any]:
 
 
 def _new_job(plan: dict[str, Any]) -> dict[str, Any]:
+    # Adapter environments inherit os.environ. Persisting the prepared plan
+    # verbatim would therefore serialize credentials and unrelated variables.
+    persisted_plan = {key: value for key, value in plan.items() if key != "environment"}
     return {
         "run_id": plan["run"]["run_id"],
         "model": plan["adapter"],
@@ -73,14 +89,20 @@ def _new_job(plan: dict[str, Any]) -> dict[str, Any]:
         "started_at": None,
         "finished_at": None,
         "log": str(Path(plan["output_dir"]) / "logs" / "queue.log"),
-        "plan": plan,
+        "plan": persisted_plan,
     }
 
 
 def _run_job(job: dict[str, Any], gpu: str, project_root: Path) -> tuple[int, str | None]:
     plan = job["plan"]
     command = plan["command"]
-    env = dict(plan["environment"])
+    env = dict(os.environ)
+    # NativeAdapter.execution_environment only adds the isolated source
+    # overlay to PYTHONPATH; reconstruct that small delta at launch time.
+    overlay = Path(command[1]).parent.parent if len(command) > 1 else None
+    if overlay is not None:
+        inherited_pythonpath = env.get("PYTHONPATH")
+        env["PYTHONPATH"] = str(overlay) + (os.pathsep + inherited_pythonpath if inherited_pythonpath else "")
     env["CUDA_VISIBLE_DEVICES"] = gpu
     env["PYTHONUNBUFFERED"] = "1"
     log_path = Path(job["log"])
@@ -137,7 +159,7 @@ def run_queue(
             raise ValueError("resume plans do not match queue run IDs; omit re-planning and resume the persisted queue")
         for job in state["jobs"]:
             if plan_by_id:
-                job["plan"] = plan_by_id[job["run_id"]]
+                job["plan"] = {key: value for key, value in plan_by_id[job["run_id"]].items() if key != "environment"}
             if job["status"] == "failed":
                 job.update(status="queued", failure=None, returncode=None, gpu=None,
                            started_at=None, finished_at=None)

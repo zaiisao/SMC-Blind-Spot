@@ -91,6 +91,8 @@ completed.
   prevents uncommitted annotation directories from being mislabeled with the
   pinned collection revision.
 
-The dataset/forward/loss/backward path is now empirically verified for all
-three pinned native models on GPU. Full training, checkpoint writing, resume or
-initialization from published checkpoints, and inference were not run.
+The dataset/forward/loss/backward path was empirically verified for all three
+pinned native models on GPU in this campaign. Concurrent one-epoch training,
+checkpoint writing/loading/continuation, and inference were subsequently
+verified; see [BEATLAB_QUEUE_PRODUCTION_VALIDATION.md](BEATLAB_QUEUE_PRODUCTION_VALIDATION.md).
+Full SMC-excluded production training remains unlaunched.
