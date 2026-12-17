@@ -1,0 +1,4 @@
+name: alignbeat
+status: registered_only
+initialization: scratch
+reason: upstream source unavailable for inspection; scratch initialization remains to be validated

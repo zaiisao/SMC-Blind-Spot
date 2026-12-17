@@ -133,3 +133,48 @@ If you use beat_this:
 
 If you use Beat Transformer:
 > Zhao, J.; Xia, G.; Wang, Y. "Beat Transformer: Demixed Beat and Downbeat Tracking with Dilated Self-Attention," ISMIR 2022.
+
+## BeatLab v0.1
+
+BeatLab is a thin orchestration layer for native beat tracking projects. It keeps recording metadata and partitions model independent, then prepares each model's native data layout and calls its own training entry point. It does not replace upstream losses, targets, augmentations, optimizers or inference.
+
+### Setup
+
+```bash
+python3 -m pip install -e .
+```
+
+The reference adapter expects `third-party/beat_this`; annotation import reads `third-party/beat_this_annotations`. Upstream revisions and unavailable fetches are in [external/UPSTREAM_REVISIONS.md](external/UPSTREAM_REVISIONS.md).
+
+### Import and inspect annotations
+
+```bash
+beatlab dataset import --annotations third-party/beat_this_annotations --audio-root /datasets/audio --feature-root /datasets/beat-this-features --output data/beatlab/recordings.jsonl
+beatlab dataset inspect data/beatlab/recordings.jsonl
+```
+
+The registry retains times in seconds and does not assign a frame rate. Missing downbeats are encoded as unavailable, never as negative examples. Asset paths are references; audio and feature files are not copied.
+
+### Make a portable partition
+
+`configs/partitions/smc_blind_spot.yaml` excludes SMC and GTZAN for this use case. Those exclusions are configuration only, not defaults in the partition engine.
+
+```bash
+beatlab partition create data/beatlab/recordings.jsonl --config configs/partitions/smc_blind_spot.yaml --output experiments/partitions/smc-blind-spot.json
+beatlab partition inspect experiments/partitions/smc-blind-spot.json
+```
+
+Partition YAML uses `include_datasets`, `exclude_datasets`, `folds`, `seed`, `ratios`, `group_aware`, and optional explicit `train`, `validation`, and `test` recording ID lists. The same manifest can be used with different models.
+
+### Plan a swarm
+
+See [configs/swarms/example.yaml](configs/swarms/example.yaml) for multiple seeds and the model/partition matrix. Each expanded run receives a stable ID.
+
+```bash
+beatlab swarm plan configs/swarms/example.yaml --registry data/beatlab/recordings.jsonl
+beatlab swarm run configs/swarms/example.yaml --registry data/beatlab/recordings.jsonl --dry-run
+```
+
+The initial CLI prints native commands during planning. Execution is local and intentionally minimal; inspect resolved commands and data paths before launching. Beat This needs compatible precomputed spectrograms. The adapter symlinks the native `track.npy` layout when available. Explore This and AlignBeat are registered but have no verified adapters yet; see [reports/BEATLAB_V0.1.md](reports/BEATLAB_V0.1.md).
+
+Run `python3 -m pytest tests/` when pytest is installed. The implementation report records smoke checks and limitations.

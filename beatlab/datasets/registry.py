@@ -1,0 +1,109 @@
+"""Model independent recording registry and Beat This annotation importer."""
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, field
+import json
+from pathlib import Path
+from typing import Any, Iterable
+
+
+@dataclass(frozen=True)
+class Recording:
+    recording_id: str
+    dataset_id: str
+    audio_path: str | None
+    feature_path: str | None
+    beat_times: tuple[float, ...]
+    downbeat_times: tuple[float, ...] | None
+    beat_positions: tuple[int, ...] | None
+    downbeat_available: bool
+    original_fold: int | str | None
+    annotation_provenance: str
+    annotation_version: str
+    identity: str
+    grouping: dict[str, str] = field(default_factory=dict)
+
+    def to_dict(self) -> dict[str, Any]:
+        result = asdict(self)
+        result["beat_times"] = list(self.beat_times)
+        result["downbeat_times"] = None if self.downbeat_times is None else list(self.downbeat_times)
+        result["beat_positions"] = None if self.beat_positions is None else list(self.beat_positions)
+        return result
+
+
+class BeatThisImporter:
+    """Read the native annotation tree without imposing model frame rates."""
+    collection_id = "beat_this_annotations"
+
+    def __init__(self, root: str | Path, revision: str, audio_root: str | Path | None = None,
+                 feature_root: str | Path | None = None):
+        self.root = Path(root)
+        self.revision = revision
+        self.audio_root = Path(audio_root) if audio_root else None
+        self.feature_root = Path(feature_root) if feature_root else None
+
+    def import_all(self) -> list[Recording]:
+        records = []
+        for info_path in sorted(self.root.glob("*/info.json")):
+            dataset = info_path.parent.name
+            info = json.loads(info_path.read_text())
+            folds: dict[str, int] = {}
+            split = info_path.parent / "8-folds.split"
+            if split.exists():
+                for line in split.read_text().splitlines():
+                    parts = line.split("\t")
+                    if len(parts) >= 2:
+                        folds[parts[0]] = int(parts[1])
+            for ann_path in sorted((info_path.parent / "annotations/beats").glob("*.beats")):
+                times, positions = [], []
+                for line in ann_path.read_text().splitlines():
+                    cols = line.split()
+                    if not cols:
+                        continue
+                    times.append(float(cols[0]))
+                    if len(cols) > 1:
+                        positions.append(int(float(cols[1])))
+                stem = ann_path.stem
+                audio = self._asset_path(self.audio_root, dataset, stem)
+                feature = self._asset_path(self.feature_root, dataset, stem)
+                has_db = bool(info.get("has_downbeats", False))
+                records.append(Recording(
+                    recording_id=f"{dataset}/{stem}", dataset_id=dataset,
+                    audio_path=str(audio) if audio else None,
+                    feature_path=str(feature) if feature else None,
+                    beat_times=tuple(times),
+                    downbeat_times=tuple(t for t, p in zip(times, positions) if p == 1) if has_db else None,
+                    beat_positions=tuple(positions) if positions else None,
+                    downbeat_available=has_db,
+                    original_fold=folds.get(stem),
+                    annotation_provenance=f"{self.collection_id}:{dataset}/{stem}",
+                    annotation_version=self.revision, identity=stem,
+                    grouping={"dataset": dataset},
+                ))
+        return records
+
+    @staticmethod
+    def _asset_path(root: Path | None, dataset: str, stem: str) -> Path | None:
+        if root is None:
+            return None
+        for suffix in (".wav", ".mp3", ".flac", ".npy", ".npz"):
+            path = root / dataset / f"{stem}{suffix}"
+            if path.exists():
+                return path
+        return root / dataset / stem
+
+
+def write_registry(records: Iterable[Recording], path: str | Path) -> None:
+    Path(path).write_text("\n".join(json.dumps(r.to_dict(), sort_keys=True) for r in records) + "\n")
+
+
+def read_registry(path: str | Path) -> list[Recording]:
+    records = []
+    for line in Path(path).read_text().splitlines():
+        if line.strip():
+            row = json.loads(line)
+            row["beat_times"] = tuple(row["beat_times"])
+            row["downbeat_times"] = None if row["downbeat_times"] is None else tuple(row["downbeat_times"])
+            row["beat_positions"] = None if row["beat_positions"] is None else tuple(row["beat_positions"])
+            records.append(Recording(**row))
+    return records

@@ -1,0 +1,12 @@
+data_dir: data/beatlab/native-source
+output_dir: experiments/beatlab
+gpu: true
+seeds: [0, 1]
+models:
+  - name: beat_this
+    hyperparameters:
+      max_epochs: 2
+      batch_size: 2
+partitions:
+  - name: example
+    manifest: experiments/partitions/example.json
