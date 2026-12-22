@@ -17,6 +17,7 @@ from beatlab.config import PROJECT_ROOT
 from beatlab.datasets.registry import annotation_digest, validate_annotation
 from beatlab.features.beat_transformer import safe_id
 from beatlab.hashing import sha256_json
+from beatlab.partitions.engine import ROLES
 
 REPOSITORY = PROJECT_ROOT / "third-party/Beat-Transformer"
 PATCH_VERSION = "beatlab-upstream-loop-explicit-mmap-membership-seeded-v6"
@@ -26,7 +27,7 @@ def _resume_signature(context: RunContext, revision: str) -> str:
     records = {record.recording_id: record for record in context.records or []}
     recording_ids = [
         recording_id
-        for role in ("train", "validation", "test")
+        for role in ROLES
         for recording_id in context.partition.get("recordings", {}).get(role, ())
     ]
     configuration = {

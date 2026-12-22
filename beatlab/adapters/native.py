@@ -29,6 +29,7 @@ from beatlab.datasets.registry import (
     validate_annotation,
 )
 from beatlab.hashing import sha256_file, sha256_json
+from beatlab.partitions.engine import ROLES
 
 PATCH_VERSION = "beatlab-native-paths-membership-verified-resume-v3"
 MODEL_SOURCES = {
@@ -256,7 +257,7 @@ class NativeBeatTrackingAdapter:
         records = {record.recording_id: record for record in context.records or []}
         selected_ids = [
             recording_id
-            for role in ("train", "validation", "test")
+            for role in ROLES
             for recording_id in context.partition.get("recordings", {}).get(role, ())
         ]
         config = {
@@ -301,7 +302,7 @@ class NativeBeatTrackingAdapter:
             raise ValueError("run context has no verified dataset registry records")
         by_id = {r.recording_id: r for r in records}
         members = context.partition["recordings"]
-        all_ids = [rid for role in ("train", "validation", "test") for rid in members[role]]
+        all_ids = [rid for role in ROLES for rid in members[role]]
         for recording_id in all_ids:
             validate_annotation(by_id[recording_id])
         for rid in all_ids:

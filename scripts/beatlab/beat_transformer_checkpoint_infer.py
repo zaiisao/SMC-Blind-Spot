@@ -12,51 +12,15 @@ import numpy as np
 import torch
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path[:0] = [str(ROOT / "scripts/paper"), str(ROOT / "third-party/Beat-Transformer/code")]
+sys.path[:0] = [
+    str(ROOT),
+    str(ROOT / "scripts/paper"),
+    str(ROOT / "third-party/Beat-Transformer/code"),
+]
 import madmom  # noqa: E402 - repository-relative import path is configured above.
 import run_beat_transformer as native  # noqa: E402 - repository-relative import path is configured above.
 from beat_transformer_infer import materialize_44100  # noqa: E402 - repository-relative import path is configured above.
 from DilatedTransformer import Demixed_DilatedTransformerModel  # noqa: E402 - repository-relative import path is configured above.
-
-
-def native_downbeat_decode(tracker, activations):
-    """Pinned madmom DBN path with ragged-result-safe score selection."""
-    import itertools
-
-    from madmom.features.downbeats import _process_dbn
-
-    first = 0
-    if tracker.threshold:
-        idx = np.nonzero(activations >= tracker.threshold)[0]
-        if idx.any():
-            first = max(first, int(np.min(idx)))
-            last = min(len(activations), int(np.max(idx)) + 1)
-        else:
-            last = first
-        activations = activations[first:last]
-    if not activations.any():
-        return np.empty((0, 2))
-    results = list(tracker.map(_process_dbn, zip(tracker.hmms, itertools.repeat(activations))))
-    best = int(np.argmax(np.asarray([float(r[1]) for r in results])))
-    path, _ = results[best]
-    state_space = tracker.hmms[best].transition_model.state_space
-    observation_model = tracker.hmms[best].observation_model
-    beat_numbers = state_space.state_positions[path].astype(int) + 1
-    if tracker.correct:
-        beat_range = observation_model.pointers[path] >= 1
-        idx = np.nonzero(np.diff(beat_range.astype(int)))[0] + 1
-        if beat_range[0]:
-            idx = np.r_[0, idx]
-        if beat_range[-1]:
-            idx = np.r_[idx, beat_range.size]
-        beats = np.empty(0, dtype=int)
-        if idx.any():
-            for left, right in idx.reshape((-1, 2)):
-                peak = np.argmax(activations[left:right]) // 2 + left
-                beats = np.hstack((beats, peak))
-    else:
-        beats = np.nonzero(np.diff(beat_numbers))[0] + 1
-    return np.vstack(((beats + first) / float(tracker.fps), beat_numbers[beats])).T
 
 
 def main():
@@ -116,8 +80,11 @@ def main():
     beat_act = torch.sigmoid(pred[0, :, 0]).cpu().numpy()
     downbeat_act = torch.sigmoid(pred[0, :, 1]).cpu().numpy()
     beat = beat_tracker(beat_act)
-    downbeat = native_downbeat_decode(
-        downbeat_tracker, np.stack([np.maximum(beat_act - downbeat_act, 0), downbeat_act], axis=-1)
+    from beatlab.madmom_compat import patch_ragged_dbn_candidate_selection
+
+    patch_ragged_dbn_candidate_selection()
+    downbeat = downbeat_tracker(
+        np.stack([np.maximum(beat_act - downbeat_act, 0), downbeat_act], axis=-1)
     )
     a.output.parent.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(

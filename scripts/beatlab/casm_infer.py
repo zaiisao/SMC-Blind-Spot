@@ -4,10 +4,8 @@
 from __future__ import annotations
 
 import argparse
-import inspect
 import json
 import sys
-import textwrap
 from pathlib import Path
 
 import numpy as np
@@ -16,31 +14,12 @@ import torch
 ROOT = Path(__file__).resolve().parents[2]
 CASM = ROOT / "third-party/casm-beat-tracking"
 BEATTHIS = CASM / "mirex2026/third_party/beat_this"
+sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(BEATTHIS))
 sys.path.insert(0, str(CASM / "mirex2026"))
 sys.path.insert(0, str(CASM / "casm/src"))
 
 from casm_train import build_model  # noqa: E402 - repository-relative import path is configured above.
-
-
-def patch_madmom_ragged_candidate_selection():
-    """Keep madmom's first-maximum tie rule under NumPy's ragged-array behavior."""
-    import madmom.features.downbeats as downbeats
-
-    cls = downbeats.DBNDownBeatTrackingProcessor
-    source = inspect.getsource(cls.process)
-    old = "best = np.argmax(np.asarray(results)[:, 1])"
-    new = "best = max(range(len(results)), key=lambda index: results[index][1])"
-    if old not in source:
-        raise RuntimeError(
-            "madmom DBN process implementation changed; update the compatibility patch"
-        )
-    namespace = vars(downbeats)
-    exec(
-        compile(textwrap.dedent(source).replace(old, new), inspect.getsourcefile(cls), "exec"),
-        namespace,
-    )
-    cls.process = namespace["process"]
 
 
 def main():
@@ -151,8 +130,11 @@ def main():
         )
         beats, downbeats = np.asarray(beats), np.asarray(downbeats)
     elif args.decoder == "dbn":
-        patch_madmom_ragged_candidate_selection()
         from beat_this.model.postprocessor import Postprocessor
+
+        from beatlab.madmom_compat import patch_ragged_dbn_candidate_selection
+
+        patch_ragged_dbn_candidate_selection()
 
         beats, downbeats = Postprocessor(type="dbn", fps=50)(
             torch.from_numpy(beat), torch.from_numpy(downbeat)

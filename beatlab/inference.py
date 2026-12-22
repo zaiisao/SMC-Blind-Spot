@@ -19,7 +19,7 @@ from beatlab.config import (
 )
 from beatlab.datasets.registry import Recording, read_registry
 from beatlab.hashing import sha256_file, sha256_json
-from beatlab.partitions.engine import load_manifest
+from beatlab.partitions.engine import ROLES, load_manifest
 from beatlab.predictions import write_predictions
 from beatlab.scheduler.runner import run_plan
 from beatlab.scheduler.swarm import ADAPTERS
@@ -134,7 +134,7 @@ def run_inference(
 ) -> dict[str, Any]:
     if model_name not in ADAPTERS:
         raise ValueError(f"unknown BeatLab model: {model_name}")
-    if role not in {"train", "validation", "test"}:
+    if role not in ROLES:
         raise ValueError(f"unsupported partition role: {role}")
     model_config = _model_config(config_path, model_name)
     checkpoint = resolve_path(checkpoint_path)

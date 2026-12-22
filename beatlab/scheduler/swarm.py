@@ -15,7 +15,7 @@ from beatlab.adapters.casm_models import CASMBackboneAdapter
 from beatlab.adapters.native import NativeBeatTrackingAdapter
 from beatlab.datasets.registry import Recording, read_registry
 from beatlab.hashing import sha256_bytes, sha256_file, sha256_json
-from beatlab.partitions.engine import load_manifest
+from beatlab.partitions.engine import ROLES, load_manifest
 from beatlab.scheduler.runner import run_plan
 
 ADAPTERS = {
@@ -126,11 +126,7 @@ def prepare_run(
     native_data = adapter.prepare_data(context)
     command = adapter.training_command(context)
     revision = actual_revision
-    selected_ids = [
-        rid
-        for role in ("train", "validation", "test")
-        for rid in run["manifest"]["recordings"][role]
-    ]
+    selected_ids = [rid for role in ROLES for rid in run["manifest"]["recordings"][role]]
     by_id = {record.recording_id: record for record in records}
     init = config.get("initialization", "scratch")
     provenance = {

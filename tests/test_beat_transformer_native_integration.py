@@ -62,6 +62,32 @@ class NativeBeatTransformerIntegrationTests(unittest.TestCase):
         self.assertIn("idx_sum = np.random.choice", dataset)
         self.assertNotIn("np.random.seed()", dataset)
 
+    def test_shared_madmom_dbn_compatibility_preserves_native_events(self):
+        import madmom
+
+        from beatlab.madmom_compat import patch_ragged_dbn_candidate_selection
+
+        patch_ragged_dbn_candidate_selection()
+        activations = np.random.default_rng(17).random((1200, 2))
+        activations[:, 0] = np.maximum(activations[:, 0] - activations[:, 1], 1e-8)
+        tracker = madmom.features.downbeats.DBNDownBeatTrackingProcessor(
+            beats_per_bar=[3, 4],
+            min_bpm=55,
+            max_bpm=215,
+            fps=44100 / 1024,
+            transition_lambda=10,
+        )
+        events = tracker(activations)
+        self.assertEqual(events.shape, (68, 2))
+        np.testing.assert_allclose(
+            events[:3],
+            [[0.0, 3.0], [0.34829931972789113, 1.0], [0.7662585034013606, 2.0]],
+        )
+        np.testing.assert_allclose(
+            events[-3:],
+            [[27.051247165532878, 2.0], [27.422766439909296, 3.0], [27.840725623582767, 1.0]],
+        )
+
     def test_zero_and_one_beat_native_tempo_targets_are_masked(self):
         from spectrogram_dataset import dataset_processing
 

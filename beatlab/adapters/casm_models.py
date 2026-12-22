@@ -17,6 +17,7 @@ from typing import Any
 from beatlab.adapters.base import RunContext
 from beatlab.config import PROJECT_ROOT
 from beatlab.datasets.registry import annotation_digest, validate_annotation
+from beatlab.partitions.engine import ROLES
 
 CASM_ROOT = PROJECT_ROOT / "third-party/casm-beat-tracking"
 PINNED_BEATTHIS = CASM_ROOT / "mirex2026/third_party/beat_this"
@@ -102,7 +103,7 @@ class CASMBackboneAdapter:
             raise ValueError(f"{self.name} requires registry records")
         by_id = {record.recording_id: record for record in context.records}
         members = context.partition["recordings"]
-        selected = [rid for role in ("train", "validation", "test") for rid in members[role]]
+        selected = [rid for role in ROLES for rid in members[role]]
         augmentation = context.config.get("augmentation", {})
         unknown_augmentations = sorted(
             set(augmentation) - {"pitch", "tempo", "mask", "probability"}
@@ -228,9 +229,7 @@ class CASMBackboneAdapter:
                 "recording_id": rid,
                 "dataset_id": rec.dataset_id,
                 "identity": stem,
-                "role": next(
-                    role for role in ("train", "validation", "test") if rid in members[role]
-                ),
+                "role": next(role for role in ROLES if rid in members[role]),
                 "features": source,
                 "annotation_sha256": getattr(rec, "annotation_sha256", None)
                 or annotation_digest(rec),

@@ -10,7 +10,7 @@ from statistics import mean
 from typing import Any
 
 from beatlab.datasets.registry import Recording, read_registry
-from beatlab.partitions.engine import load_manifest
+from beatlab.partitions.engine import ROLES, load_manifest
 
 PREDICTION_SCHEMA = "beatlab.predictions.v1"
 METRIC_PARAMETERS = {
@@ -123,7 +123,7 @@ def evaluate_predictions(
         expected_ids = set(records)
         selected_partition = None
     else:
-        if role not in {"train", "validation", "test"}:
+        if role not in ROLES:
             raise ValueError("partition evaluation requires role train, validation, or test")
         manifest = load_manifest(partition_path, list(records.values()))
         expected_ids = set(manifest["recordings"][role])

@@ -118,11 +118,16 @@ class CASMRuntimeTests(unittest.TestCase):
 
         import torch
 
-        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts/beatlab"))
-        from casm_infer import patch_madmom_ragged_candidate_selection
-
-        patch_madmom_ragged_candidate_selection()
+        project_root = Path(__file__).resolve().parents[1]
+        sys.path.insert(
+            0,
+            str(project_root / "third-party/casm-beat-tracking/mirex2026/third_party/beat_this"),
+        )
         from beat_this.model.postprocessor import Postprocessor
+
+        from beatlab.madmom_compat import patch_ragged_dbn_candidate_selection
+
+        patch_ragged_dbn_candidate_selection()
 
         beat = np.full(501, -6, dtype=np.float32)
         beat[np.arange(20, 501, 25)] = 6

@@ -19,7 +19,7 @@ from beatlab.config import (
 )
 from beatlab.datasets.registry import BeatThisImporter, read_registry, write_registry
 from beatlab.inference import run_inference
-from beatlab.partitions.engine import create_partition, load_manifest, save_manifest
+from beatlab.partitions.engine import ROLES, create_partition, load_manifest, save_manifest
 from beatlab.predictions import evaluate_predictions
 from beatlab.scheduler.queue import queue_status, run_queue
 from beatlab.scheduler.swarm import execute, prepare_swarm
@@ -83,7 +83,7 @@ def build_parser() -> argparse.ArgumentParser:
     evaluate.add_argument("predictions")
     evaluate.add_argument("--registry", required=True)
     evaluate.add_argument("--partition")
-    evaluate.add_argument("--role", choices=("train", "validation", "test"))
+    evaluate.add_argument("--role", choices=ROLES)
     evaluate.add_argument("--output")
 
     infer = commands.add_parser("infer", help="run one checkpoint over a partition role")
@@ -95,7 +95,7 @@ def build_parser() -> argparse.ArgumentParser:
     infer.add_argument("--checkpoint", required=True, help="explicit trained checkpoint path")
     infer.add_argument("--registry", required=True)
     infer.add_argument("--partition", required=True)
-    infer.add_argument("--role", required=True, choices=("train", "validation", "test"))
+    infer.add_argument("--role", required=True, choices=ROLES)
     infer.add_argument("--output", required=True)
     infer.add_argument("--environment-config", default="environments/research.yaml")
     infer.add_argument("--gpu", required=True, help="physical GPU identifier")
