@@ -331,19 +331,15 @@ def read_registry(path: str | Path) -> list[Recording]:
             )
             row["annotation_issues"] = tuple(row.get("annotation_issues", ()))
             annotation_record = Recording(**row)
-            if not annotation_record.annotation_sha256:
-                row["annotation_sha256"] = hashlib.sha256(
-                    annotation_text(annotation_record).encode()
-                ).hexdigest()
+            if annotation_record.annotation_sha256 is None:
+                row["annotation_sha256"] = annotation_digest(annotation_record)
+                annotation_record = Recording(**row)
             elif annotation_record.annotation_text is not None:
-                expected_hash = hashlib.sha256(
-                    annotation_record.annotation_text.encode()
-                ).hexdigest()
-                if annotation_record.annotation_sha256 != expected_hash:
+                if annotation_record.annotation_sha256 != annotation_digest(annotation_record):
                     raise ValueError(
                         f"canonical annotation checksum mismatch for {annotation_record.recording_id}"
                     )
-            records.append(Recording(**row))
+            records.append(annotation_record)
     ids = [r.recording_id for r in records]
     from collections import Counter
 
