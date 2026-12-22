@@ -393,11 +393,7 @@ print(np.__version__, torch.__version__, librosa.__version__, madmom.__version__
             )
         if not recording_id:
             raise ValueError("Beat Transformer inference requires recording_id")
-        feature_path = (
-            Path(context.config["feature_cache"]).expanduser()
-            / safe_id(recording_id)
-            / "demixed.npy"
-        )
+        feature_path = Path(audio_path)
         if not feature_path.is_file():
             raise FileNotFoundError(
                 f"Beat Transformer cached feature missing for {recording_id}: {feature_path}"
