@@ -8,7 +8,6 @@ the CASM release does not include its original backbone trainer.
 from __future__ import annotations
 
 import json
-import math
 import os
 import subprocess
 import sys
@@ -16,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from beatlab.adapters.base import RunContext
-from beatlab.datasets.registry import Recording, annotation_digest, validate_annotation
+from beatlab.datasets.registry import annotation_digest, validate_annotation
 from beatlab.partitions.engine import validate_partition_policy
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -79,7 +78,7 @@ class CASMBackboneAdapter:
         }
 
     @staticmethod
-    def _feature_members(record: Recording, augmentations: dict[str, Any]) -> list[str]:
+    def _feature_members(augmentations: dict[str, Any]) -> list[str]:
         names = ["track.npy"]
         pitch = augmentations.get("pitch")
         tempo = augmentations.get("tempo")
@@ -140,10 +139,6 @@ class CASMBackboneAdapter:
             rec = by_id[rid]
             validate_annotation(rec)
             beat_times = [float(value) for value in rec.beat_times]
-            if any(not math.isfinite(value) or value < 0 for value in beat_times) or any(
-                a > b for a, b in zip(beat_times, beat_times[1:])
-            ):
-                raise ValueError(f"invalid or unsorted beat annotation times for {rid}")
             beat_positions = list(rec.beat_positions) if rec.beat_positions is not None else None
             downbeat_available = rec.downbeat_available
             feat = Path(rec.feature_path).expanduser().resolve() if rec.feature_path else None
@@ -152,7 +147,7 @@ class CASMBackboneAdapter:
                     f"Beat This feature unavailable for {rid}: {rec.feature_path}"
                 )
             stem = rid.split("/", 1)[1]
-            required = self._feature_members(rec, augmentation)
+            required = self._feature_members(augmentation)
             if feat.suffix == ".npz":
                 infos = archive_members.get(str(feat))
                 if infos is None:

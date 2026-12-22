@@ -28,6 +28,7 @@ from beatlab.datasets.registry import (
     annotation_text,
     validate_annotation,
 )
+from beatlab.hashing import sha256_file
 from beatlab.partitions.engine import validate_partition_policy
 
 PATCH_VERSION = "beatlab-native-paths-membership-verified-resume-v3"
@@ -53,14 +54,6 @@ PARTITION_CONTROL_OVERRIDES = {
     "train_ids",
     "validation_ids",
 }
-
-
-def _sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 def _patched_train_script(source: str, resume_signature: str = "unverified") -> str:
@@ -289,9 +282,7 @@ class NativeBeatTrackingAdapter:
             path = Path(configured_path).expanduser().resolve()
             if not path.is_file():
                 raise FileNotFoundError(f"initialization checkpoint missing: {path}")
-            checkpoint_identity.append(
-                {"key": key, "path": str(path), "sha256": _sha256_file(path)}
-            )
+            checkpoint_identity.append({"key": key, "path": str(path), "sha256": sha256_file(path)})
         payload = {
             "model": self.name,
             "source_revision": revision,

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import itertools
 import json
 import subprocess
@@ -15,6 +14,7 @@ from beatlab.adapters.beat_transformer import BeatTransformerAdapter
 from beatlab.adapters.casm_models import CASMBackboneAdapter
 from beatlab.adapters.native import NativeBeatTrackingAdapter
 from beatlab.datasets.registry import Recording, read_registry
+from beatlab.hashing import sha256_bytes, sha256_file
 from beatlab.partitions.engine import load_manifest
 from beatlab.scheduler.runner import run_plan
 
@@ -26,18 +26,6 @@ ADAPTERS["beat_transformer"] = BeatTransformerAdapter
 ADAPTERS.update(
     {name: partial(CASMBackboneAdapter, name=name) for name in ("mscnn_casm", "tcn_casm")}
 )
-
-
-def sha256_bytes(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()
-
-
-def _sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for block in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(block)
-    return digest.hexdigest()
 
 
 def checkpoint_inputs(model_config: dict[str, Any], project_root: Path) -> list[dict[str, str]]:
@@ -61,7 +49,7 @@ def checkpoint_inputs(model_config: dict[str, Any], project_root: Path) -> list[
         path = path.resolve()
         if not path.is_file():
             raise FileNotFoundError(f"configured checkpoint does not exist: {path}")
-        result.append({"key": key, "path": str(path), "sha256": _sha256_file(path)})
+        result.append({"key": key, "path": str(path), "sha256": sha256_file(path)})
     return result
 
 

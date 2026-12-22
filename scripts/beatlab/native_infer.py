@@ -9,7 +9,6 @@ from pathlib import Path
 
 import numpy as np
 import torch
-import torch.nn.functional as functional
 
 
 def load_feature(path: Path, recording_id: str) -> np.ndarray:
@@ -33,33 +32,6 @@ def verify_configuration(checkpoint: dict, configured: dict) -> None:
             raise ValueError(
                 f"configured {key}={configured[key]!r} conflicts with checkpoint {key}={saved[key]!r}"
             )
-
-
-def minimal_decode(
-    beat: torch.Tensor, downbeat: torch.Tensor, fps: float
-) -> tuple[np.ndarray, np.ndarray]:
-    """Apply the pinned Beat This minimal peak and downbeat alignment rule."""
-    results = []
-    for activation in (beat, downbeat):
-        peaks = (
-            activation.masked_fill(
-                activation != functional.max_pool1d(activation[None, None, :], 7, 1, 3)[0, 0],
-                -1000,
-            )
-            > 0
-        )
-        frames = torch.nonzero(peaks, as_tuple=False).flatten().cpu().numpy().astype(float)
-        deduplicated: list[float] = []
-        for frame in frames:
-            if deduplicated and frame - deduplicated[-1] <= 1:
-                deduplicated[-1] = (deduplicated[-1] + frame) / 2
-            else:
-                deduplicated.append(float(frame))
-        results.append(np.asarray(deduplicated, dtype=float) / fps)
-    beats, downbeats = results
-    if len(beats):
-        downbeats = np.asarray([beats[np.argmin(np.abs(beats - time))] for time in downbeats])
-    return beats, np.unique(downbeats)
 
 
 def main() -> None:
@@ -106,32 +78,9 @@ def main() -> None:
             )
         beat = prediction.beat_activation.float()
         downbeat = prediction.downbeat_activation.float()
-        if args.decoder == "minimal":
-            beats, downbeats = minimal_decode(beat, downbeat, 50)
-        else:
-            from madmom.features.downbeats import DBNDownBeatTrackingProcessor
+        from beat_this.model.postprocessor import Postprocessor
 
-            beat_probability = beat.double().sigmoid().cpu().numpy()
-            downbeat_probability = downbeat.double().sigmoid().cpu().numpy()
-            epsilon = 1e-5
-            beat_probability = beat_probability * (1 - epsilon) + epsilon / 2
-            downbeat_probability = downbeat_probability * (1 - epsilon) + epsilon / 2
-            events = DBNDownBeatTrackingProcessor(
-                beats_per_bar=[3, 4],
-                min_bpm=55.0,
-                max_bpm=215.0,
-                fps=50,
-                transition_lambda=100,
-            )(
-                np.column_stack(
-                    (
-                        np.maximum(beat_probability - downbeat_probability, epsilon / 2),
-                        downbeat_probability,
-                    )
-                )
-            )
-            beats = events[:, 0]
-            downbeats = events[events[:, 1] == 1, 0]
+        beats, downbeats = Postprocessor(type=args.decoder, fps=50)(beat, downbeat)
         raw = {"beat": beat.cpu().numpy(), "downbeat": downbeat.cpu().numpy()}
     else:
         if args.decoder != "native":

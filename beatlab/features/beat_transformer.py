@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import tempfile
@@ -11,15 +10,9 @@ from pathlib import Path
 
 import numpy as np
 
+from beatlab.hashing import sha256_file
+
 NATIVE_SHAPE = (5, 128)
-
-
-def sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 def safe_id(recording_id: str) -> str:

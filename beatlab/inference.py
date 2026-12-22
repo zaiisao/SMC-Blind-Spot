@@ -19,17 +19,10 @@ from beatlab.config import (
     resolve_path,
 )
 from beatlab.datasets.registry import Recording, read_registry
+from beatlab.hashing import sha256_file
 from beatlab.partitions.engine import load_manifest
 from beatlab.predictions import write_predictions
 from beatlab.scheduler.swarm import ADAPTERS
-
-
-def _sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 def _model_config(path: str | Path, model_name: str) -> dict[str, Any]:
@@ -169,10 +162,10 @@ def run_inference(
             f"checkpoint source revision mismatch: checkpoint={saved_revision}, active={revision}"
         )
     _verify_checkpoint_config(model_name, model_config, provenance)
-    checkpoint_hash = _sha256(checkpoint)
+    checkpoint_hash = sha256_file(checkpoint)
     config_json = json.dumps(model_config, sort_keys=True, separators=(",", ":"), allow_nan=False)
     config_hash = hashlib.sha256(config_json.encode()).hexdigest()
-    manifest_hash = _sha256(manifest_path)
+    manifest_hash = sha256_file(manifest_path)
     run_identity = {
         "model": model_name,
         "checkpoint_sha256": checkpoint_hash,
