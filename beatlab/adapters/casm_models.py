@@ -114,10 +114,6 @@ class CASMBackboneAdapter:
         if missing:
             raise ValueError(f"partition references unknown recording IDs: {missing[:10]}")
         validate_partition_policy(context.partition, by_id)
-        policy_exclusions = set(context.partition.get("policy", {}).get("exclude_datasets", []))
-        leaks = sorted(rid for rid in selected if by_id[rid].dataset_id in policy_exclusions)
-        if leaks:
-            raise ValueError(f"partition violates declared dataset exclusions: {leaks[:10]}")
         augmentation = context.config.get("augmentation", {})
         unknown_augmentations = sorted(
             set(augmentation) - {"pitch", "tempo", "mask", "probability"}

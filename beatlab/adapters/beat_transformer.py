@@ -16,6 +16,7 @@ from pathlib import Path
 from beatlab.adapters.base import RunContext
 from beatlab.datasets.registry import annotation_digest, validate_annotation
 from beatlab.features.beat_transformer import safe_id
+from beatlab.partitions.engine import validate_partition_policy
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 REPOSITORY = PROJECT_ROOT / "third-party/Beat-Transformer"
@@ -139,16 +140,6 @@ print(np.__version__, torch.__version__, librosa.__version__, madmom.__version__
         missing = sorted(set(ids) - set(by_id))
         if missing:
             raise ValueError(f"partition references unknown recording IDs: {missing[:10]}")
-        excluded_by_policy = set(context.partition.get("policy", {}).get("exclude_datasets", []))
-        policy_violations = sorted(
-            rid for rid in ids if by_id[rid].dataset_id in excluded_by_policy
-        )
-        if policy_violations:
-            raise ValueError(
-                f"partition violates its declared excluded-dataset policy: {policy_violations[:10]}"
-            )
-        from beatlab.partitions.engine import validate_partition_policy
-
         validate_partition_policy(context.partition, by_id)
         features = context.config.get("feature_cache")
         if not features:

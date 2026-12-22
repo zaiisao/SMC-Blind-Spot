@@ -175,10 +175,9 @@ def load_model_config(
     project_root: Path = PROJECT_ROOT,
 ) -> dict[str, Any]:
     """Load one authoritative model definition and resolve its configured paths."""
-    model = _load_model_reference(
+    return resolve_model_entry(
         {"model_config": str(path), "overrides": dict(overrides or {})}, project_root
     )
-    return _resolve_model_paths(model, project_root)
 
 
 def load_environment_config(path: str | Path, project_root: Path = PROJECT_ROOT) -> dict[str, str]:
