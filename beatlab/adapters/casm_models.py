@@ -378,13 +378,6 @@ class CASMBackboneAdapter:
             "feature_manifest": str(native_data / "manifest.json"),
         }
 
-    def collect_artifacts(self, context: RunContext) -> list[str]:
-        return [
-            str(context.output_dir / "native_data/manifest.json"),
-            str(context.output_dir / "checkpoints"),
-            str(context.output_dir / "provenance.json"),
-        ]
-
 
 class MSCNNCASMAdapter(CASMBackboneAdapter):
     def __init__(self, python_executable: str | Path | None = None):

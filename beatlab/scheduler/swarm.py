@@ -25,9 +25,6 @@ ADAPTERS = {
     "mscnn_casm": MSCNNCASMAdapter,
     "tcn_casm": TCNCASMAdapter,
 }
-REGISTERED_MODELS = {
-    name: {"status": "implemented", "adapter": cls.__name__} for name, cls in ADAPTERS.items()
-}
 
 
 def sha256_bytes(data: bytes) -> str:

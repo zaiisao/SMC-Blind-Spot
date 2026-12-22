@@ -31,7 +31,6 @@ class AdapterContractTests(unittest.TestCase):
                     "prepare_data",
                     "training_command",
                     "inference_command",
-                    "collect_artifacts",
                     "execution_environment",
                     "provenance",
                 ):

@@ -32,21 +32,11 @@ from beatlab.partitions.engine import validate_partition_policy
 
 PATCH_VERSION = "beatlab-native-paths-membership-verified-resume-v3"
 MODEL_SOURCES = {
-    "beat_this": ("third-party/beat_this", "beat_this", "beat_this"),
-    "explore_this": ("third-party/explore_this", "explore_this", "explore_this"),
-    "alignbeat": ("third-party/AlignBeat", "beat_this", "alignbeat"),
-}
-MODEL_PACKAGES = {
-    "beat_this": ["beat_this"],
-    "explore_this": ["explore_this"],
-    "alignbeat": ["beat_this", "alignbeat"],
+    "beat_this": ("third-party/beat_this", "beat_this", ["beat_this"]),
+    "explore_this": ("third-party/explore_this", "explore_this", ["explore_this"]),
+    "alignbeat": ("third-party/AlignBeat", "beat_this", ["beat_this", "alignbeat"]),
 }
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-MODEL_SUBMODULES = {
-    "beat_this": "third-party/beat_this",
-    "explore_this": "third-party/explore_this",
-    "alignbeat": "third-party/AlignBeat",
-}
 PARTITION_CONTROL_OVERRIDES = {
     "data_dir",
     "checkpoint_dir",
@@ -63,23 +53,14 @@ PARTITION_CONTROL_OVERRIDES = {
     "train_ids",
     "validation_ids",
 }
-NATIVE_AUG_DEFAULTS = {
-    "tempo_augmentation": True,
-    "pitch_augmentation": True,
-    "mask_augmentation": True,
-}
-
-
-def _resolved_revision(repo: Path) -> str:
-    return subprocess.check_output(["git", "-C", str(repo), "rev-parse", "HEAD"], text=True).strip()
 
 
 def _sha256_file(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as f:
-        for chunk in iter(lambda: f.read(1024 * 1024), b""):
-            h.update(chunk)
-    return h.hexdigest()
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def _patched_train_script(source: str, resume_signature: str = "unverified") -> str:
@@ -146,7 +127,8 @@ class NativeBeatTrackingAdapter:
     ):
         if name not in MODEL_SOURCES:
             raise ValueError(f"unsupported native model {name}")
-        default_repo, self.package_name, self.native_dataset_module = MODEL_SOURCES[name]
+        default_repo, self.package_name, packages = MODEL_SOURCES[name]
+        self.packages = packages
         self.name = name
         self.repository = Path(repository or default_repo).resolve()
         self.python_executable = python_executable
@@ -226,7 +208,7 @@ class NativeBeatTrackingAdapter:
         return "files", source_dir
 
     def pinned_revision(self) -> str:
-        submodule_path = MODEL_SUBMODULES[self.name]
+        submodule_path = MODEL_SOURCES[self.name][0]
         try:
             revision = subprocess.check_output(
                 ["git", "-C", str(PROJECT_ROOT), "rev-parse", f":{submodule_path}"], text=True
@@ -262,7 +244,7 @@ class NativeBeatTrackingAdapter:
             str(self.repository),
             "archive",
             revision,
-            *MODEL_PACKAGES[self.name],
+            *self.packages,
             "launch_scripts/train.py",
         ]
         archive = subprocess.check_output(archive_args)
@@ -584,13 +566,6 @@ class NativeBeatTrackingAdapter:
         self, context: RunContext, native_data: Path, recording_ids: list[str]
     ) -> dict[str, Any]:
         return {"native_overlay_patch_version": PATCH_VERSION}
-
-    def collect_artifacts(self, context: RunContext) -> list[str]:
-        return [
-            str(context.output_dir / "native_data/beatlab_partition.json"),
-            str(context.output_dir / "provenance.json"),
-            str(context.output_dir / "checkpoints"),
-        ]
 
 
 class BeatThisAdapter(NativeBeatTrackingAdapter):

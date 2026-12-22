@@ -474,13 +474,6 @@ print(np.__version__, torch.__version__, librosa.__version__, madmom.__version__
             "native_overlay_patch_version": PATCH_VERSION,
         }
 
-    def collect_artifacts(self, context: RunContext) -> list[str]:
-        return [
-            str(context.output_dir / "native_data/partition.json"),
-            str(context.output_dir / "checkpoints"),
-            str(context.output_dir / "provenance.json"),
-        ]
-
 
 _DATA_MODULE = r"""import json
 from pathlib import Path

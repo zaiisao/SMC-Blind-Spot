@@ -152,6 +152,22 @@ def _load_model_reference(entry: Mapping[str, Any], project_root: Path) -> dict[
     return model
 
 
+def resolve_model_entry(
+    entry: Mapping[str, Any], project_root: Path = PROJECT_ROOT
+) -> dict[str, Any]:
+    """Resolve an inline model or a model_config reference from a swarm entry."""
+    if "model_config" in entry:
+        model = _load_model_reference(entry, project_root)
+    else:
+        model = dict(entry)
+    name = model.get("name")
+    if name not in MODEL_NAMES:
+        raise ValueError(f"unknown or missing model name: {name!r}")
+    if not isinstance(model.get("hyperparameters", {}), dict):
+        raise ValueError(f"model hyperparameters must be a mapping for {name}")
+    return _resolve_model_paths(model, project_root)
+
+
 def load_model_config(
     path: str | Path,
     *,
@@ -244,26 +260,7 @@ def resolve_swarm_config(
     for index, entry in enumerate(model_entries):
         if not isinstance(entry, dict):
             raise ValueError(f"swarm model entry {index} must be a mapping")
-        if "model_config" in entry:
-            unknown_entry_fields = sorted(set(entry) - {"model_config", "name", "overrides"})
-            if unknown_entry_fields:
-                raise ValueError(
-                    f"unknown model reference field(s) at models[{index}]: {unknown_entry_fields}"
-                )
-            model = _load_model_reference(entry, project_root)
-        else:
-            unknown_model_fields = sorted(set(entry) - MODEL_FIELDS)
-            if unknown_model_fields:
-                raise ValueError(
-                    f"unknown inline model field(s) at models[{index}]: {unknown_model_fields}"
-                )
-            model = dict(entry)
-        name = model.get("name")
-        if name not in MODEL_NAMES:
-            raise ValueError(f"unknown or missing model name at models[{index}]: {name!r}")
-        if not isinstance(model.get("hyperparameters", {}), dict):
-            raise ValueError(f"model hyperparameters must be a mapping for {name}")
-        models.append(_resolve_model_paths(model, project_root))
+        models.append(resolve_model_entry(entry, project_root))
     resolved["models"] = models
     for model in models:
         assigned_python = resolved.get("environments", {}).get(model["name"])

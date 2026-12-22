@@ -11,7 +11,13 @@ from typing import Any
 import numpy as np
 
 from beatlab.adapters.base import RunContext
-from beatlab.config import PROJECT_ROOT, load_yaml, resolve_path
+from beatlab.config import (
+    PROJECT_ROOT,
+    load_environment_config,
+    load_yaml,
+    resolve_model_entry,
+    resolve_path,
+)
 from beatlab.datasets.registry import Recording, read_registry
 from beatlab.partitions.engine import load_manifest
 from beatlab.predictions import write_predictions
@@ -29,28 +35,19 @@ def _sha256(path: Path) -> str:
 def _model_config(path: str | Path, model_name: str) -> dict[str, Any]:
     config = load_yaml(path)
     checkpoint_model = config.get("resolved_configuration", {}).get("model")
-    if isinstance(checkpoint_model, dict) and checkpoint_model.get("name") == model_name:
-        model = dict(checkpoint_model)
-        for key in ("feature_cache", "python_executable", "compatibility_overlay"):
-            if model.get(key):
-                model[key] = str(resolve_path(model[key]))
-        return model
-    if "models" in config:
-        matches = [model for model in config["models"] if model.get("name") == model_name]
+    if isinstance(checkpoint_model, dict):
+        return resolve_model_entry(checkpoint_model)
+    entries = config.get("models")
+    if entries is not None:
+        models = [resolve_model_entry(entry) for entry in entries]
+        matches = [model for model in models if model["name"] == model_name]
         if len(matches) != 1:
             raise ValueError(f"configuration must define exactly one {model_name} model")
-        model = dict(matches[0])
+        model = matches[0]
     else:
-        model = config
-    if model.get("name") != model_name:
-        raise ValueError(f"model config name {model.get('name')!r} does not match {model_name!r}")
-    if model.get("model_config"):
-        from beatlab.config import load_model_config
-
-        model = load_model_config(model["model_config"], overrides=model.get("overrides", {}))
-    for key in ("feature_cache", "python_executable", "compatibility_overlay"):
-        if model.get(key):
-            model[key] = str(resolve_path(model[key]))
+        model = resolve_model_entry(config)
+    if model["name"] != model_name:
+        raise ValueError(f"model config name {model['name']!r} does not match {model_name!r}")
     return model
 
 
@@ -158,8 +155,7 @@ def run_inference(
     manifest = load_manifest(manifest_path, records)
     selected_ids = manifest["recordings"][role]
     by_id = {record.recording_id: record for record in records}
-    revision = ""
-    interpreter_map = load_yaml(environment_config).get("models", {})
+    interpreter_map = load_environment_config(environment_config)
     configured_python = model_config.get("python_executable")
     if configured_python and not Path(configured_python).is_file():
         configured_python = None
@@ -233,7 +229,9 @@ def run_inference(
             continue
         try:
             command = adapter.inference_command(context, str(input_path), recording_id)
-            environment = dict(__import__("os").environ)
+            import os
+
+            environment = dict(os.environ)
             environment.update(execution_environment)
             environment["CUDA_VISIBLE_DEVICES"] = str(gpu)
             environment["PYTHONUNBUFFERED"] = "1"
