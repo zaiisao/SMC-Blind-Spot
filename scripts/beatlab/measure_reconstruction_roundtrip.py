@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Compute exact 22.05 kHz reconstructed-waveform round-trip errors per frozen track."""
-import argparse, csv, hashlib, json
+import argparse
+import csv
+import hashlib
+import json
 from pathlib import Path
 import numpy as np
 from reconstruct_beat_this import reconstruct, roundtrip_error
@@ -16,6 +19,8 @@ def main():
         rows.append({'recording_id':item['recording_id'],'dataset_id':item['dataset_id'],**roundtrip_error(ref,wave,a.device)})
     a.output.parent.mkdir(parents=True,exist_ok=True)
     with a.output.open('w',newline='') as f:
-        writer=csv.DictWriter(f,fieldnames=list(rows[0])); writer.writeheader(); writer.writerows(rows)
+        writer = csv.DictWriter(f, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
     print(f'wrote {len(rows)} exact reconstruction round-trip rows to {a.output}')
 if __name__=='__main__': main()

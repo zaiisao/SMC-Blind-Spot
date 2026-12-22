@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Export short A/B/C FLAC excerpts for qualitative comparison."""
-import argparse,json
+import argparse
 import csv
+import json
 from pathlib import Path
 import soundfile as sf
 
@@ -25,6 +26,8 @@ def main():
                           'offset_seconds':start/sr,'duration_seconds':(stop-start)/sr})
     if index:
         with (a.output_dir/'examples.csv').open('w',newline='') as f:
-            writer=csv.DictWriter(f,fieldnames=list(index[0])); writer.writeheader(); writer.writerows(index)
+            writer = csv.DictWriter(f, fieldnames=list(index[0]))
+            writer.writeheader()
+            writer.writerows(index)
     print(f'exported {len(chosen)*3} matched excerpts')
 if __name__=='__main__': main()

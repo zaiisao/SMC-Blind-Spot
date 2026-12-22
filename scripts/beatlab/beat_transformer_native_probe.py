@@ -13,7 +13,9 @@ from optimizer import Lookahead
 
 def main():
  p=argparse.ArgumentParser();p.add_argument('--cache',type=Path,required=True);p.add_argument('--device',default='cuda:0');p.add_argument('--checkpoint',type=Path);p.add_argument('--steps',type=int,default=1);a=p.parse_args()
- torch.manual_seed(77);np.random.seed(77);device=torch.device(a.device)
+ torch.manual_seed(77)
+ np.random.seed(77)
+ device=torch.device(a.device)
  if device.type=='cuda' and not torch.cuda.is_available():raise RuntimeError('requested CUDA unavailable')
  sample=np.load(a.cache,mmap_mode='r',allow_pickle=False);T=min(sample.shape[0],1600);raw=np.asarray(sample[:T],dtype=np.float32)
  # Native per-stem power_to_db(ref=max): same equation, retained here only to

@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
 """Write non-sensitive, exact provenance for the paired experiment."""
-import argparse,hashlib,json,subprocess,importlib.metadata as metadata,sys
+import argparse
+import hashlib
+import importlib.metadata as metadata
+import json
+import subprocess
+import sys
 from pathlib import Path
 import torch
 
@@ -10,8 +15,11 @@ def sha(path):
     with Path(path).open('rb') as f:
         for block in iter(lambda:f.read(8*1024*1024),b''): h.update(block)
     return h.hexdigest()
-def git(*args): return subprocess.check_output(['git',*args],cwd=ROOT,text=True).strip()
-def submodule_pin(path): return git('ls-tree','HEAD',path).split()[2]
+def git(*args):
+    return subprocess.check_output(['git', *args], cwd=ROOT, text=True).strip()
+
+def submodule_pin(path):
+    return git('ls-tree', 'HEAD', path).split()[2]
 def main():
     p=argparse.ArgumentParser();p.add_argument('--output',type=Path,required=True);p.add_argument('--run-dir',type=Path,required=True);p.add_argument('--manifest',type=Path,required=True);p.add_argument('--device',default='cuda:2');a=p.parse_args()
     packages={k:metadata.version(k) for k in ('torch','torchaudio','tensorflow','spleeter','librosa','soxr','soundfile')}

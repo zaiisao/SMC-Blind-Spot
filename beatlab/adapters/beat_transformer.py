@@ -1,9 +1,9 @@
 """BeatLab adapter for the pinned Beat Transformer implementation."""
 from __future__ import annotations
 
+import io
 import json
 import os
-import io
 import shutil
 import subprocess
 import sys
@@ -32,13 +32,13 @@ class BeatTransformerAdapter:
         self.repository = Path(repository or REPOSITORY).resolve()
         self._python = None
 
-    def pinned_revision(self):
+    def pinned_revision(self) -> str:
         return subprocess.check_output(["git", "-C", str(PROJECT_ROOT), "rev-parse", "HEAD:third-party/Beat-Transformer"], text=True).strip()
 
-    def environment_requirements(self):
+    def environment_requirements(self) -> dict[str, str]:
         return {"python": str(self._python_executable()), "native_repository": str(self.repository), "gpu": "cuda"}
 
-    def _python_executable(self):
+    def _python_executable(self) -> Path:
         path = Path(self._python or sys.executable).expanduser()
         path = (PROJECT_ROOT / path) if not path.is_absolute() else path
         path = Path(os.path.abspath(path))
@@ -80,7 +80,6 @@ class BeatTransformerAdapter:
             for role in ("test", "validation", "train"):
                 for rid in members[role]:
                     record = by_id[rid]
-                    key = rid
                     cache = cache_root / safe_id(rid) / "demixed.npy"
                     metadata = cache.with_suffix(".json")
                     if not cache.is_file() or not metadata.is_file():
@@ -188,7 +187,7 @@ class BeatTransformerAdapter:
         marker.write_text(json.dumps(expected, sort_keys=True, indent=2) + "\n")
         return overlay
 
-    def training_command(self, context: RunContext):
+    def training_command(self, context: RunContext) -> list[str]:
         self._python = context.config.get("python_executable")
         self.environment_check(self._python_executable())
         overlay = self._runtime_overlay(context)
@@ -205,7 +204,7 @@ class BeatTransformerAdapter:
             raise ValueError("Beat Transformer native training excerpts are fixed at 180 seconds")
         return [str(self._python_executable()), str(overlay / "code/train.py"), "0", "0", "0"]
 
-    def execution_environment(self, context: RunContext):
+    def execution_environment(self, context: RunContext) -> dict[str, str]:
         env = dict(os.environ)
         overlay = context.output_dir / "native_overlay/code"
         additions = [str(overlay)]
@@ -215,7 +214,7 @@ class BeatTransformerAdapter:
         env["PYTHONPATH"] = os.pathsep.join(additions + ([env["PYTHONPATH"]] if env.get("PYTHONPATH") else []))
         return env
 
-    def inference_command(self, context: RunContext, audio_path: str):
+    def inference_command(self, context: RunContext, audio_path: str) -> list[str]:
         command=[str(self._python_executable()), str(PROJECT_ROOT / "scripts/beatlab/beat_transformer_checkpoint_infer.py"),
                 str(audio_path), "--checkpoint", str(context.output_dir / "checkpoints/latest.pt"),
                 "--repo-root", str(PROJECT_ROOT), "--output", str(context.output_dir / "inference.npz")]
@@ -224,7 +223,7 @@ class BeatTransformerAdapter:
                 command.extend(["--"+key.replace("_","-"),str(value)])
         return command
 
-    def collect_artifacts(self, context: RunContext):
+    def collect_artifacts(self, context: RunContext) -> list[str]:
         return [str(context.output_dir / "native_data/partition.json"), str(context.output_dir / "checkpoints"), str(context.output_dir / "provenance.json")]
 
 
@@ -335,62 +334,4 @@ for _name in ("MutableSequence", "Mapping", "MutableMapping", "Sequence"):
     if not hasattr(collections, _name): setattr(collections, _name, getattr(collections.abc, _name))
 for _name, _value in (("float", float), ("int", int), ("complex", complex), ("bool", bool)):
     if _name not in np.__dict__: setattr(np, _name, _value)
-'''
-
-
-_TRAIN_MODULE = r'''import argparse, os, random, time
-import json
-import numpy as np, torch, madmom
-from torch import nn, optim
-from torch.utils.data import DataLoader
-from optimizer import Lookahead
-from utils import AverageMeter, epoch_time, infer_beat_with_DBN, infer_downbeat_with_DBN
-from DilatedTransformer import Demixed_DilatedTransformerModel
-from beatlab_data import build_loaders
-from beat_transformer_infer import materialize_44100
-import run_beat_transformer as native_infer
-from beat_transformer_infer import materialize_44100
-import run_beat_transformer as native_infer
-
-def main():
- p=argparse.ArgumentParser(); p.add_argument('--data',required=True); p.add_argument('--output',required=True); p.add_argument('--seed',type=int,default=0); p.add_argument('--membership',required=True); p.add_argument('--registry',required=True)
- p.add_argument('--dmodel',type=int,default=256); p.add_argument('--nhead',type=int,default=8); p.add_argument('--d-hid',type=int,default=1024); p.add_argument('--nlayers',type=int,default=9); p.add_argument('--dropout',type=float,default=.1); p.add_argument('--attn-len',type=int,default=5)
- p.add_argument('--learning-rate',type=float,default=1e-3); p.add_argument('--epochs',type=int,default=30); p.add_argument('--batch-size',type=int,default=1); p.add_argument('--sample-seconds',type=int,default=180)
- a=p.parse_args(); seed=a.seed; random.seed(seed); np.random.seed(seed); torch.manual_seed(seed); torch.cuda.manual_seed_all(seed)
- if not torch.cuda.is_available(): raise RuntimeError('Beat Transformer requires CUDA; no CPU fallback is permitted')
- device=torch.device('cuda:0'); torch.backends.cudnn.benchmark=False; torch.backends.cudnn.deterministic=True
- fps=44100/1024; sample_size=int(fps*a.sample_seconds)
- train_loader,val_loader,_=build_loaders(a.data,fps,sample_size,seed,a.batch_size)
- membership=json.load(open(a.membership)); expected_train=set(membership['recordings']['train']); expected_val=set(membership['recordings']['validation'])
- if set(train_loader.dataset.native_recording_keys)!=expected_train or set(val_loader.dataset.native_recording_keys)!=expected_val: raise RuntimeError('native loader membership differs from explicit BeatLab partition')
- model=Demixed_DilatedTransformerModel(attn_len=a.attn_len,instr=5,ntoken=2,dmodel=a.dmodel,nhead=a.nhead,d_hid=a.d_hid,nlayers=a.nlayers,norm_first=True,dropout=a.dropout).to(device)
- optimizer=Lookahead(optim.RAdam(model.parameters(),lr=a.learning_rate),k=5,alpha=.5)
- scheduler=torch.optim.lr_scheduler.ReduceLROnPlateau(optimizer,factor=.2,patience=2,threshold=1e-3,min_lr=1e-7)
- loss_func=nn.BCEWithLogitsLoss(reduction='none',pos_weight=torch.LongTensor([1,1]).to(device)); loss_tempo=nn.BCELoss(reduction='none')
- os.makedirs(a.output,exist_ok=True); ckpt=os.path.join(a.output,'latest.pt'); start=0
- if os.path.isfile(ckpt):
-  saved=torch.load(ckpt,map_location=device,weights_only=False); model.load_state_dict(saved['state_dict']); optimizer.load_state_dict(saved['optimizer']); scheduler.load_state_dict(saved['scheduler']); start=saved['epoch']+1
- beat_tracker=madmom.features.beats.DBNBeatTrackingProcessor(min_bpm=55.,max_bpm=215.,fps=fps,transition_lambda=10,threshold=.05)
- downbeat_tracker=madmom.features.downbeats.DBNDownBeatTrackingProcessor(beats_per_bar=[3,4],min_bpm=55.,max_bpm=215.,fps=fps,transition_lambda=10)
- for epoch in range(start,a.epochs):
-  t=time.time(); model.train(); random.seed(seed+epoch); np.random.seed(seed+epoch); torch.manual_seed(seed+epoch); torch.cuda.manual_seed_all(seed+epoch)
-  for keys,x,b,d,tp in train_loader:
-   x=x.float().to(device); b=b.to(device); d=d.to(device); tp=tp.float().to(device); gt=torch.stack((b,d),dim=-1).float()
-   optimizer.zero_grad(); pred,tempo=model(x); valid=gt.clone(); valid[gt==-1]=0; loss=loss_func(pred,valid); loss=((gt!=-1).float()*loss).mean((0,1)).sum()
-   vtp=tp.clone(); vtp[tp==-1]=0; lt=loss_tempo(torch.softmax(tempo,dim=-1),vtp); lt=((tp!=-1).float()*lt).mean(); total=loss+lt
-   if not torch.isfinite(total): raise RuntimeError(f'non-finite loss for {keys}')
-   total.backward(); torch.nn.utils.clip_grad_norm_(model.parameters(),.5); optimizer.step()
-  model.eval(); vals=[]
-  with torch.no_grad():
-   for keys,x,b,d,tp in val_loader:
-    x=x.float().to(device); b=b.to(device); d=d.to(device); tp=tp.float().to(device); gt=torch.stack((b,d),dim=-1).float(); pred,tempo=model(x)
-    valid=gt.clone(); valid[gt==-1]=0; lb=((gt!=-1).float()*loss_func(pred,valid)).mean((0,1)).sum(); vtp=tp.clone(); vtp[tp==-1]=0; lt=((tp!=-1).float()*loss_tempo(torch.softmax(tempo,dim=-1),vtp)).mean(); vals.append(float(lb+lt))
-    infer_beat_with_DBN(pred[:,:,0],b,beat_tracker,fps)
-    if bool((d != -1).any()): infer_downbeat_with_DBN(pred[:,:,0],pred[:,:,1],d,downbeat_tracker,fps)
-  if not vals: raise RuntimeError('explicit BeatLab validation membership produced no native clips')
-  scheduler.step(float(np.mean(vals))); state={'epoch':epoch,'state_dict':model.state_dict(),'optimizer':optimizer.state_dict(),'scheduler':scheduler.state_dict(),'seed':seed,'torch_rng':torch.get_rng_state(),'cuda_rng':torch.cuda.get_rng_state_all()}; torch.save(state,ckpt); torch.save(state,os.path.join(a.output,f'trf_param_{epoch:03d}.pt'))
-  print(f'epoch={epoch+1} train_clips={len(train_loader)} validation_clips={len(val_loader)} val_loss={np.mean(vals):.6f} elapsed={time.time()-t:.2f}s device={device}',flush=True)
- torch.save({'state_dict':model.state_dict(),'epoch':a.epochs-1},os.path.join(a.output,'inference.pt'))
- if not os.path.isfile(ckpt): raise RuntimeError('no checkpoint produced by the Beat Transformer training run')
-if __name__=='__main__': main()
 '''

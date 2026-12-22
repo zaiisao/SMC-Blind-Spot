@@ -2,23 +2,27 @@
 from dataclasses import asdict, dataclass
 import json
 from pathlib import Path
+from typing import Any
 
 @dataclass(frozen=True)
 class FeatureRecord:
     recording_id: str
     path: str
     representation: str
-    preprocessing: dict
+    preprocessing: dict[str, Any]
     provenance: str
 
 class FeatureRegistry:
-    def __init__(self, path):
+    def __init__(self, path: str | Path):
         self.path = Path(path)
-    def records(self):
-        if not self.path.exists(): return []
+
+    def records(self) -> list[FeatureRecord]:
+        if not self.path.exists():
+            return []
         return [FeatureRecord(**json.loads(line)) for line in self.path.read_text().splitlines() if line.strip()]
+
     def register(self, record: FeatureRecord):
-        existing = {r.recording_id:r for r in self.records()}
+        existing = {item.recording_id: item for item in self.records()}
         old = existing.get(record.recording_id)
         if old and old != record: raise ValueError(f"feature provenance conflict for {record.recording_id}")
         existing[record.recording_id] = record

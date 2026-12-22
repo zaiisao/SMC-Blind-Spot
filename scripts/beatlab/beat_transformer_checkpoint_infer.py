@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Native Beat Transformer inference from a trained BeatLab checkpoint."""
 from __future__ import annotations
-import argparse, json, sys
+import argparse
+import json
+import sys
 from pathlib import Path
 import numpy as np
 import torch
@@ -27,10 +29,12 @@ def native_downbeat_decode(tracker, activations):
     if not activations.any():return np.empty((0,2))
     results=list(tracker.map(_process_dbn,zip(tracker.hmms,itertools.repeat(activations))))
     best=int(np.argmax(np.asarray([float(r[1]) for r in results])))
-    path,_=results[best];st=tracker.hmms[best].transition_model.state_space;om=tracker.hmms[best].observation_model
-    beat_numbers=st.state_positions[path].astype(int)+1
+    path, _ = results[best]
+    state_space = tracker.hmms[best].transition_model.state_space
+    observation_model = tracker.hmms[best].observation_model
+    beat_numbers=state_space.state_positions[path].astype(int)+1
     if tracker.correct:
-        beat_range=om.pointers[path]>=1;idx=np.nonzero(np.diff(beat_range.astype(int)))[0]+1
+        beat_range=observation_model.pointers[path]>=1;idx=np.nonzero(np.diff(beat_range.astype(int)))[0]+1
         if beat_range[0]:idx=np.r_[0,idx]
         if beat_range[-1]:idx=np.r_[idx,beat_range.size]
         beats=np.empty(0,dtype=int)
