@@ -5,11 +5,11 @@ It intentionally imports the repository's existing inference functions so the
 model, Spleeter masked-STFT path, feature transform, normalization and decoders
 remain native. Input audio is materialized at 44.1 kHz before calling it.
 """
+
 from __future__ import annotations
 
 import argparse
 import json
-import os
 import sys
 from pathlib import Path
 
@@ -42,6 +42,7 @@ def run(audio: Path, fold: int, device: str, repo_root: Path, include_specs: boo
     sys.path.insert(0, str(repo_root / "scripts/paper"))
     sys.path.insert(0, str(repo_root / "third-party/Beat-Transformer/code"))
     import run_beat_transformer as native
+
     native.DEVICE = torch.device(device)
     if native.DEVICE.type == "cuda" and not torch.cuda.is_available():
         raise RuntimeError(f"CUDA device {device} requested but PyTorch cannot see CUDA")
@@ -58,8 +59,13 @@ def main():
     args = parser.parse_args()
     beat, downbeat, tempo_logits, tempo = run(args.audio, args.fold, args.device, args.repo_root)
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    np.savez_compressed(args.output, beat_activation=beat, downbeat_activation=downbeat,
-                         tempo_logits=tempo_logits, tempo_bpm=tempo)
+    np.savez_compressed(
+        args.output,
+        beat_activation=beat,
+        downbeat_activation=downbeat,
+        tempo_logits=tempo_logits,
+        tempo_bpm=tempo,
+    )
     print(json.dumps({"frames": len(beat), "tempo_bpm": tempo, "device": args.device}))
 
 

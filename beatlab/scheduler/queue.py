@@ -1,15 +1,15 @@
 """Small persistent local GPU queue for prepared BeatLab runs."""
+
 from __future__ import annotations
 
-from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
-from datetime import datetime, timezone
 import json
 import os
-from pathlib import Path
 import subprocess
 import tempfile
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
-
 
 QUEUE_SCHEMA = "beatlab.queue.v2"
 
@@ -65,10 +65,21 @@ def queue_status(path: str | Path) -> dict[str, Any]:
             for status in ("queued", "running", "succeeded", "failed")
         },
         "jobs": [
-            {key: job.get(key) for key in (
-                "run_id", "model", "status", "gpu", "attempts", "returncode",
-                "failure", "log", "started_at", "finished_at",
-            )}
+            {
+                key: job.get(key)
+                for key in (
+                    "run_id",
+                    "model",
+                    "status",
+                    "gpu",
+                    "attempts",
+                    "returncode",
+                    "failure",
+                    "log",
+                    "started_at",
+                    "finished_at",
+                )
+            }
             for job in state["jobs"]
         ],
     }
@@ -106,7 +117,8 @@ def _run_job(job: dict[str, Any], gpu: str, project_root: Path) -> tuple[int, st
         if not entries and overlay is not None:
             entries.append(str(overlay))
         inherited_pythonpath = env.get("PYTHONPATH")
-        if inherited_pythonpath: entries.append(inherited_pythonpath)
+        if inherited_pythonpath:
+            entries.append(inherited_pythonpath)
         env["PYTHONPATH"] = os.pathsep.join(entries)
     env["CUDA_VISIBLE_DEVICES"] = gpu
     env["PYTHONUNBUFFERED"] = "1"
@@ -117,8 +129,12 @@ def _run_job(job: dict[str, Any], gpu: str, project_root: Path) -> tuple[int, st
         log.write("command: " + " ".join(map(str, command)) + "\n")
         try:
             result = subprocess.run(
-                command, cwd=project_root, env=env, stdout=log,
-                stderr=subprocess.STDOUT, check=False,
+                command,
+                cwd=project_root,
+                env=env,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                check=False,
             )
         except Exception as exc:  # record launch errors as failed jobs
             log.write(f"[{_now()}] launch failure: {type(exc).__name__}: {exc}\n")
@@ -161,13 +177,25 @@ def run_queue(
             )
         old_ids = {job["run_id"] for job in state["jobs"]}
         if plan_by_id and old_ids != set(plan_by_id):
-            raise ValueError("resume plans do not match queue run IDs; omit re-planning and resume the persisted queue")
+            raise ValueError(
+                "resume plans do not match queue run IDs; omit re-planning and resume the persisted queue"
+            )
         for job in state["jobs"]:
             if plan_by_id:
-                job["plan"] = {key: value for key, value in plan_by_id[job["run_id"]].items() if key != "environment"}
+                job["plan"] = {
+                    key: value
+                    for key, value in plan_by_id[job["run_id"]].items()
+                    if key != "environment"
+                }
             if job["status"] == "failed":
-                job.update(status="queued", failure=None, returncode=None, gpu=None,
-                           started_at=None, finished_at=None)
+                job.update(
+                    status="queued",
+                    failure=None,
+                    returncode=None,
+                    gpu=None,
+                    started_at=None,
+                    finished_at=None,
+                )
     else:
         if resume:
             raise FileNotFoundError(f"cannot resume; queue state does not exist: {path}")
@@ -191,8 +219,15 @@ def run_queue(
             while pending and free_gpus:
                 job = pending.pop(0)
                 gpu = free_gpus.pop(0)
-                job.update(status="running", gpu=gpu, attempts=job["attempts"] + 1,
-                           started_at=_now(), finished_at=None, failure=None, returncode=None)
+                job.update(
+                    status="running",
+                    gpu=gpu,
+                    attempts=job["attempts"] + 1,
+                    started_at=_now(),
+                    finished_at=None,
+                    failure=None,
+                    returncode=None,
+                )
                 state["updated_at"] = _now()
                 _atomic_json(path, state)
                 future = executor.submit(_run_job, job, gpu, root)
@@ -209,7 +244,8 @@ def run_queue(
                 job.update(
                     status="succeeded" if returncode == 0 else "failed",
                     returncode=returncode,
-                    failure=failure or (None if returncode == 0 else f"process exited with status {returncode}"),
+                    failure=failure
+                    or (None if returncode == 0 else f"process exited with status {returncode}"),
                     finished_at=_now(),
                 )
                 state["updated_at"] = _now()

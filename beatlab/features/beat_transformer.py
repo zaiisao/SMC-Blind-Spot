@@ -1,4 +1,5 @@
 """Recording-level Beat Transformer feature cache and coverage inventory."""
+
 from __future__ import annotations
 
 import hashlib
@@ -33,23 +34,37 @@ def _registry_feature(recording):
         if path.suffix == ".npz":
             key = f"{recording.identity}/track"
             import zipfile
+
             with zipfile.ZipFile(path) as archive:
                 member = key + ".npy"
-                if member not in archive.namelist(): return None
+                if member not in archive.namelist():
+                    return None
                 # Beat Transformer requires (T,5,128); inspect NPY header only.
                 with archive.open(member) as stream:
                     version = np.lib.format.read_magic(stream)
                     shape, fortran, dtype = np.lib.format._read_array_header(stream, version)
-                if len(shape) != 3 or tuple(shape[1:]) != NATIVE_SHAPE: return None
-                return {"path": str(path.resolve()), "member": key, "shape": list(shape), "dtype": str(dtype), "verified": True}
+                if len(shape) != 3 or tuple(shape[1:]) != NATIVE_SHAPE:
+                    return None
+                return {
+                    "path": str(path.resolve()),
+                    "member": key,
+                    "shape": list(shape),
+                    "dtype": str(dtype),
+                    "verified": True,
+                }
         elif path.suffix == ".npy":
             arr = np.load(path, mmap_mode="r")
         else:
             return None
         if arr.ndim != 3 or arr.shape[1:] != NATIVE_SHAPE:
             return None
-        return {"path": str(path.resolve()), "member": f"{recording.identity}/track" if path.suffix == ".npz" else None,
-                "shape": list(arr.shape), "dtype": str(arr.dtype), "verified": True}
+        return {
+            "path": str(path.resolve()),
+            "member": f"{recording.identity}/track" if path.suffix == ".npz" else None,
+            "shape": list(arr.shape),
+            "dtype": str(arr.dtype),
+            "verified": True,
+        }
     except (OSError, ValueError, KeyError):
         return None
 
@@ -64,14 +79,21 @@ def resolve_original(recording, roots: list[Path], indexes=None, aliases=None) -
         candidates.append(Path(recording.audio_path))
     if aliases:
         alias = aliases.get(recording.recording_id)
-        if alias: candidates.append(Path(alias))
+        if alias:
+            candidates.append(Path(alias))
     for root in roots:
         if indexes is not None:
             index = indexes.get(root, {})
             path = index.get((recording.dataset_id, _normalized_identity(recording.identity)))
             if path is None:
-                path = index.get((recording.dataset_id, _normalized_identity(recording.recording_id.split("/",1)[-1])))
-            if path: candidates.append(path)
+                path = index.get(
+                    (
+                        recording.dataset_id,
+                        _normalized_identity(recording.recording_id.split("/", 1)[-1]),
+                    )
+                )
+            if path:
+                candidates.append(path)
         else:
             for ext in (".wav", ".flac", ".mp3", ".ogg", ".m4a"):
                 candidates.append(root / recording.dataset_id / f"{recording.identity}{ext}")
@@ -110,15 +132,28 @@ def inventory(records, cache_root: Path, audio_roots: list[Path], aliases=None):
         indexes[root] = index
     for record in records:
         native = _registry_feature(record)
-        cached, indexed_meta = cache_index.get(record.recording_id, (cache_root / safe_id(record.recording_id) / "demixed.npy", None))
+        cached, indexed_meta = cache_index.get(
+            record.recording_id, (cache_root / safe_id(record.recording_id) / "demixed.npy", None)
+        )
         cached_meta = cached.with_suffix(".json")
         if cached.is_file() and cached_meta.is_file():
             try:
                 meta = indexed_meta or json.loads(cached_meta.read_text())
                 arr = np.load(cached, mmap_mode="r")
-                if arr.ndim == 3 and arr.shape[1:] == NATIVE_SHAPE and meta.get("feature_sha256") == sha256_file(cached):
-                    native = {"path": str(cached), "member": None, "shape": list(arr.shape), "dtype": str(arr.dtype),
-                              "verified": True, "cache": True, "provenance": meta}
+                if (
+                    arr.ndim == 3
+                    and arr.shape[1:] == NATIVE_SHAPE
+                    and meta.get("feature_sha256") == sha256_file(cached)
+                ):
+                    native = {
+                        "path": str(cached),
+                        "member": None,
+                        "shape": list(arr.shape),
+                        "dtype": str(arr.dtype),
+                        "verified": True,
+                        "cache": True,
+                        "provenance": meta,
+                    }
             except (OSError, ValueError, json.JSONDecodeError):
                 pass
         original = resolve_original(record, audio_roots, indexes, aliases)
@@ -130,10 +165,19 @@ def inventory(records, cache_root: Path, audio_roots: list[Path], aliases=None):
             source, source_path = "beat_this_reconstruction", record.feature_path
         else:
             source, source_path = "unavailable", None
-        result.append({"recording_id": record.recording_id, "dataset_id": record.dataset_id,
-                       "duration_seconds": None, "native_feature": native, "original_audio": str(original) if original else None,
-                       "beat_this_feature": record.feature_path, "preferred_source": source, "source_path": source_path,
-                       "downbeat_available": record.downbeat_available})
+        result.append(
+            {
+                "recording_id": record.recording_id,
+                "dataset_id": record.dataset_id,
+                "duration_seconds": None,
+                "native_feature": native,
+                "original_audio": str(original) if original else None,
+                "beat_this_feature": record.feature_path,
+                "preferred_source": source,
+                "source_path": source_path,
+                "downbeat_available": record.downbeat_available,
+            }
+        )
     return result
 
 

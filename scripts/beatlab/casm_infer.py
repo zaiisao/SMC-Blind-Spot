@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Audio-to-logits inference for BeatLab CASM backbones."""
+
 from __future__ import annotations
 
 import argparse
@@ -19,7 +20,7 @@ sys.path.insert(0, str(BEATTHIS))
 sys.path.insert(0, str(CASM / "mirex2026"))
 sys.path.insert(0, str(CASM / "casm/src"))
 
-from casm_train import build_model
+from casm_train import build_model  # noqa: E402 - repository-relative import path is configured above.
 
 
 def patch_madmom_ragged_candidate_selection():
@@ -31,9 +32,14 @@ def patch_madmom_ragged_candidate_selection():
     old = "best = np.argmax(np.asarray(results)[:, 1])"
     new = "best = max(range(len(results)), key=lambda index: results[index][1])"
     if old not in source:
-        raise RuntimeError("madmom DBN process implementation changed; update the compatibility patch")
+        raise RuntimeError(
+            "madmom DBN process implementation changed; update the compatibility patch"
+        )
     namespace = vars(downbeats)
-    exec(compile(textwrap.dedent(source).replace(old, new), inspect.getsourcefile(cls), "exec"), namespace)
+    exec(
+        compile(textwrap.dedent(source).replace(old, new), inspect.getsourcefile(cls), "exec"),
+        namespace,
+    )
     cls.process = namespace["process"]
 
 
@@ -69,7 +75,9 @@ def main():
                 "n_layers": int(hp.get("multiscale_layers", 8)),
                 "kernel_sizes": tuple(hp.get("multiscale_kernel_sizes", (3, 5, 9, 17))),
                 "dilation_cycle": tuple(hp.get("multiscale_dilation_cycle", (1, 2, 4, 8))),
-                "dropout": float(dropout.get("cnn", 0.2)) if isinstance(dropout, dict) else float(dropout),
+                "dropout": float(dropout.get("cnn", 0.2))
+                if isinstance(dropout, dict)
+                else float(dropout),
                 "sum_head": bool(hp.get("sum_head", True)),
             }
             if hp.get("architecture") != "multiscale_cnn":
@@ -79,7 +87,9 @@ def main():
                 "spect_dim": int(hp.get("spect_dim", 128)),
                 "channels": int(hp.get("tcn_channels", 20)),
                 "kernel_size": int(hp.get("tcn_kernel_size", 5)),
-                "dilations": tuple(hp.get("tcn_dilations", (1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024))),
+                "dilations": tuple(
+                    hp.get("tcn_dilations", (1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024))
+                ),
                 "dropout": float(hp.get("tcn_dropout", 0.15)),
                 "sum_head": bool(hp.get("sum_head", False)),
                 "frequency_adapter": hp.get("frequency_adapter", "madmom_74"),
@@ -91,44 +101,78 @@ def main():
     if checkpoint.get("schema") == "beatlab.casm-checkpoint.v1":
         weights = checkpoint["model_state"]
     else:
-        weights = {key.removeprefix("model."): value for key, value in checkpoint["state_dict"].items() if key.startswith("model.")}
+        weights = {
+            key.removeprefix("model."): value
+            for key, value in checkpoint["state_dict"].items()
+            if key.startswith("model.")
+        }
     model.load_state_dict(weights, strict=True)
     model.to(device).eval()
 
     import soundfile as sf
     import soxr
     from beat_this.preprocessing import LogMelSpect
+
     wave, sr = sf.read(args.audio, dtype="float32", always_2d=True)
     wave = wave.mean(axis=1)
     if sr != 22050:
         wave = soxr.resample(wave, in_rate=sr, out_rate=22050)
     spect = LogMelSpect(device=device)(torch.as_tensor(wave, device=device))
     from beat_this.inference import split_predict_aggregate
+
     with torch.inference_mode(), torch.autocast(device_type="cuda", dtype=torch.float16):
-        prediction = split_predict_aggregate(spect, chunk_size=1500, border_size=6,
-            overlap_mode="keep_first", model=model)
+        prediction = split_predict_aggregate(
+            spect, chunk_size=1500, border_size=6, overlap_mode="keep_first", model=model
+        )
     beat = prediction["beat"].float().cpu().numpy()
     downbeat = prediction["downbeat"].float().cpu().numpy()
     if args.decoder == "direct":
         from beat_this.model.postprocessor import Postprocessor
-        beats, downbeats = Postprocessor(type="minimal", fps=50)(torch.from_numpy(beat), torch.from_numpy(downbeat))
+
+        beats, downbeats = Postprocessor(type="minimal", fps=50)(
+            torch.from_numpy(beat), torch.from_numpy(downbeat)
+        )
         beats, downbeats = np.asarray(beats), np.asarray(downbeats)
     elif args.decoder == "dbn":
         patch_madmom_ragged_candidate_selection()
         from beat_this.model.postprocessor import Postprocessor
-        beats, downbeats = Postprocessor(type="dbn", fps=50)(torch.from_numpy(beat), torch.from_numpy(downbeat))
+
+        beats, downbeats = Postprocessor(type="dbn", fps=50)(
+            torch.from_numpy(beat), torch.from_numpy(downbeat)
+        )
         beats, downbeats = np.asarray(beats), np.asarray(downbeats)
     else:
         from casm_beat_tracking.processors import CASMDownBeatTrackingProcessor
-        events = CASMDownBeatTrackingProcessor(input_type="logits", fps=50)(np.column_stack((beat, downbeat)))
+
+        events = CASMDownBeatTrackingProcessor(input_type="logits", fps=50)(
+            np.column_stack((beat, downbeat))
+        )
         beats = events[:, 0]
         downbeats = events[events[:, 1] == 1, 0]
     Path(args.output).parent.mkdir(parents=True, exist_ok=True)
-    np.savez_compressed(args.output, beat_logits=beat, downbeat_logits=downbeat,
-                        beat_times=np.asarray(beats), downbeat_times=np.asarray(downbeats),
-                        fps=np.asarray(50.0), architecture=np.asarray(args.architecture), decoder=np.asarray(args.decoder))
-    print(json.dumps({"architecture": args.architecture, "decoder": args.decoder,
-                      "frames": len(beat), "beats": len(beats), "downbeats": len(downbeats), "device": str(device)}))
+    np.savez_compressed(
+        args.output,
+        beat_logits=beat,
+        downbeat_logits=downbeat,
+        beat_times=np.asarray(beats),
+        downbeat_times=np.asarray(downbeats),
+        fps=np.asarray(50.0),
+        architecture=np.asarray(args.architecture),
+        decoder=np.asarray(args.decoder),
+    )
+    print(
+        json.dumps(
+            {
+                "architecture": args.architecture,
+                "decoder": args.decoder,
+                "frames": len(beat),
+                "beats": len(beats),
+                "downbeats": len(downbeats),
+                "device": str(device),
+            }
+        )
+    )
 
 
-if __name__ == "__main__": main()
+if __name__ == "__main__":
+    main()

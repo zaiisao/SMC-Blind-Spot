@@ -4,15 +4,16 @@
 The manifest is immutable input. Every recording/condition is written atomically
 to a per-run cache, so interrupted experiments can resume without duplicate work.
 """
+
 from __future__ import annotations
 
 import argparse
 import csv
 import hashlib
-import zipfile
 import json
-from pathlib import Path
 import sys
+import zipfile
+from pathlib import Path
 
 import numpy as np
 import soundfile as sf
@@ -22,8 +23,8 @@ import torch
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
-from reconstruct_beat_this import reconstruct, roundtrip_error
-from beat_transformer_infer import materialize_44100, run
+from beat_transformer_infer import materialize_44100, run  # noqa: E402 - repository-relative import path is configured above.
+from reconstruct_beat_this import reconstruct, roundtrip_error  # noqa: E402 - repository-relative import path is configured above.
 
 
 def check_manifest(path: Path, expected: str):
@@ -37,7 +38,10 @@ def check_manifest(path: Path, expected: str):
     if {r["dataset_id"].lower() for r in doc["recordings"]} & {"smc", "gtzan"}:
         raise ValueError("frozen manifest includes prohibited SMC/GTZAN recordings")
     for row in doc["recordings"]:
-        for name, digest in (("audio_path", "audio_sha256"), ("annotation_path", "annotation_sha256")):
+        for name, digest in (
+            ("audio_path", "audio_sha256"),
+            ("annotation_path", "annotation_sha256"),
+        ):
             asset = Path(row[name])
             if not asset.is_file():
                 raise FileNotFoundError(f"{row['recording_id']}: missing {name}: {asset}")
@@ -82,8 +86,15 @@ def prepare_conditions(row, feature, work: Path, seed: int, gl_iter: int, mel_it
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--manifest", type=Path, default=ROOT / "configs/beatlab/experiments/beat_this_bt_reconstruction/recordings.json")
-    parser.add_argument("--manifest-sha256", default="9bb50005a5884546e8189e69564c9ae7899dcf5754a9d90c67882cd1b96a0bb6")
+    parser.add_argument(
+        "--manifest",
+        type=Path,
+        default=ROOT / "configs/beatlab/experiments/beat_this_bt_reconstruction/recordings.json",
+    )
+    parser.add_argument(
+        "--manifest-sha256",
+        default="9bb50005a5884546e8189e69564c9ae7899dcf5754a9d90c67882cd1b96a0bb6",
+    )
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--device", default="cuda:0")
     parser.add_argument("--execute", action="store_true")
@@ -91,21 +102,37 @@ def main():
     parser.add_argument("--gl-iterations", type=int, default=64)
     parser.add_argument("--mel-iterations", type=int, default=80)
     parser.add_argument("--roundtrip-only", action="store_true")
-    parser.add_argument("--limit", type=int, help="process only the first N frozen recordings (for subset validation)")
+    parser.add_argument(
+        "--limit",
+        type=int,
+        help="process only the first N frozen recordings (for subset validation)",
+    )
     args = parser.parse_args()
     doc = check_manifest(args.manifest, args.manifest_sha256)
     if not args.execute:
-        print(json.dumps({"recordings": len(doc["recordings"]), "conditions": ["A", "B", "C"],
-                          "execute": False, "output_dir": str(args.output_dir)}))
+        print(
+            json.dumps(
+                {
+                    "recordings": len(doc["recordings"]),
+                    "conditions": ["A", "B", "C"],
+                    "execute": False,
+                    "output_dir": str(args.output_dir),
+                }
+            )
+        )
         return
     if args.device.startswith("cuda") and not torch.cuda.is_available():
-        raise SystemExit(f"requested {args.device}; PyTorch sees CUDA={torch.cuda.is_available()} ({torch.cuda.device_count()} devices)")
+        raise SystemExit(
+            f"requested {args.device}; PyTorch sees CUDA={torch.cuda.is_available()} ({torch.cuda.device_count()} devices)"
+        )
     args.output_dir.mkdir(parents=True, exist_ok=True)
     rows = []
-    recordings = doc["recordings"][:args.limit] if args.limit is not None else doc["recordings"]
+    recordings = doc["recordings"][: args.limit] if args.limit is not None else doc["recordings"]
     for row in recordings:
         feature = get_feature(row)
-        waves, rt = prepare_conditions(row, feature, args.output_dir, args.seed, args.gl_iterations, args.mel_iterations)
+        waves, rt = prepare_conditions(
+            row, feature, args.output_dir, args.seed, args.gl_iterations, args.mel_iterations
+        )
         if args.roundtrip_only:
             rows.append({"recording_id": row["recording_id"], **rt})
             continue
@@ -114,7 +141,12 @@ def main():
         # non-overlapping reference checkpoint for every condition.
         fold = 0
         for cond, path in waves.items():
-            out = args.output_dir / "predictions" / row["recording_id"].replace("/", "__") / f"{cond}.npz"
+            out = (
+                args.output_dir
+                / "predictions"
+                / row["recording_id"].replace("/", "__")
+                / f"{cond}.npz"
+            )
             if out.exists() and "stem_mel" in np.load(out).files:
                 with np.load(out) as z:
                     pred = {k: z[k] for k in z.files}
@@ -122,18 +154,40 @@ def main():
                 pred = run(path, fold, args.device, ROOT, include_specs=True)
                 out.parent.mkdir(parents=True, exist_ok=True)
                 tmp = out.with_suffix(".tmp.npz")
-                np.savez_compressed(tmp, beat_activation=pred[0], downbeat_activation=pred[1],
-                                    tempo_logits=pred[2], tempo_bpm=pred[3], stem_mel=pred[4])
+                np.savez_compressed(
+                    tmp,
+                    beat_activation=pred[0],
+                    downbeat_activation=pred[1],
+                    tempo_logits=pred[2],
+                    tempo_bpm=pred[3],
+                    stem_mel=pred[4],
+                )
                 tmp.replace(out)
-                pred = {"beat_activation": pred[0], "downbeat_activation": pred[1],
-                        "tempo_logits": pred[2], "tempo_bpm": pred[3], "stem_mel": pred[4]}
-            rows.append({"recording_id": row["recording_id"], "condition": cond,
-                         "fold": fold, "frames": len(pred["beat_activation"]),
-                         "tempo_bpm": float(pred["tempo_bpm"]), **rt})
+                pred = {
+                    "beat_activation": pred[0],
+                    "downbeat_activation": pred[1],
+                    "tempo_logits": pred[2],
+                    "tempo_bpm": pred[3],
+                    "stem_mel": pred[4],
+                }
+            rows.append(
+                {
+                    "recording_id": row["recording_id"],
+                    "condition": cond,
+                    "fold": fold,
+                    "frames": len(pred["beat_activation"]),
+                    "tempo_bpm": float(pred["tempo_bpm"]),
+                    **rt,
+                }
+            )
     if rows:
-        with (args.output_dir / ("roundtrip.csv" if args.roundtrip_only else "inference_inventory.csv")).open("w", newline="") as f:
+        with (
+            args.output_dir
+            / ("roundtrip.csv" if args.roundtrip_only else "inference_inventory.csv")
+        ).open("w", newline="") as f:
             writer = csv.DictWriter(f, fieldnames=sorted({k for r in rows for k in r}))
-            writer.writeheader(); writer.writerows(rows)
+            writer.writeheader()
+            writer.writerows(rows)
 
 
 if __name__ == "__main__":

@@ -16,13 +16,13 @@ include = ["beatlab*"]
 
 [tool.ruff]
 src = ["."]
-include = ["beatlab/**/*.py", "scripts/beatlab/**/*.py", "tests/test_beatlab.py", "tests/test_casm_runtime.py", "tests/test_beat_transformer_native_integration.py", "tests/test_beat_transformer_adapter.py", "tests/test_casm_adapters.py"]
+include = ["beatlab/**/*.py", "scripts/beatlab/**/*.py", "tests/**/*.py"]
 exclude = ["third-party"]
 line-length = 100
 
 [tool.ruff.lint]
-select = ["E", "F", "I"]
+select = ["E4", "E7", "E9", "F", "I"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-python_files = ["test_beatlab.py", "test_casm_runtime.py", "test_beat_transformer_native_integration.py", "test_beat_transformer_adapter.py", "test_casm_adapters.py"]
+python_files = ["test_*.py"]

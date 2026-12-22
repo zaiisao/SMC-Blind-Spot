@@ -3,6 +3,7 @@
 Run this with the model's configured research interpreter and the matching
 BeatLab-generated native overlay on PYTHONPATH. No optimizer or fit loop runs.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -12,12 +13,16 @@ from pathlib import Path
 
 
 def move_batch(batch, device, torch):
-    return {key: value.to(device) if torch.is_tensor(value) else value for key, value in batch.items()}
+    return {
+        key: value.to(device) if torch.is_tensor(value) else value for key, value in batch.items()
+    }
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser()
-    parser.add_argument("--model", choices=("beat_this", "explore_this", "alignbeat"), required=True)
+    parser.add_argument(
+        "--model", choices=("beat_this", "explore_this", "alignbeat"), required=True
+    )
     parser.add_argument("--overlay", required=True)
     parser.add_argument("--data-dir", required=True)
     parser.add_argument("--device", default="cuda:0")
@@ -54,7 +59,9 @@ def main(argv=None):
     if args.expected_train and dm.train_items != args.expected_train:
         raise AssertionError(f"native train membership {dm.train_items} != {args.expected_train}")
     if args.expected_validation and dm.val_items != args.expected_validation:
-        raise AssertionError(f"native validation membership {dm.val_items} != {args.expected_validation}")
+        raise AssertionError(
+            f"native validation membership {dm.val_items} != {args.expected_validation}"
+        )
 
     batch = move_batch(next(iter(dm.train_dataloader())), args.device, torch)
     shared_kwargs = dict(
@@ -142,7 +149,9 @@ def main(argv=None):
 
     model = model.to(args.device)
     model.train()
-    with torch.autocast(device_type="cuda", dtype=torch.float16, enabled=args.device.startswith("cuda")):
+    with torch.autocast(
+        device_type="cuda", dtype=torch.float16, enabled=args.device.startswith("cuda")
+    ):
         loss = model.training_step(batch, 0)
     if not torch.isfinite(loss.detach()):
         raise AssertionError(f"non-finite native loss: {loss}")
@@ -154,20 +163,27 @@ def main(argv=None):
     )
     if not grad_l1 > 0:
         raise AssertionError(f"no parameter gradients produced: {grad_l1}")
-    print(json.dumps({
-        "model": args.model,
-        "python": sys.executable,
-        "torch": torch.__version__,
-        "cuda_build": torch.version.cuda,
-        "cuda_device": torch.cuda.get_device_name(torch.cuda.current_device()) if args.device.startswith("cuda") else None,
-        "train_items": dm.train_items,
-        "validation_items": dm.val_items,
-        "spect_shape": list(batch["spect"].shape),
-        "loss": float(loss.detach()),
-        "gradient_l1_sum": grad_l1,
-        "optimizer_steps": 0,
-        "trainer_fit_calls": 0,
-    }, sort_keys=True))
+    print(
+        json.dumps(
+            {
+                "model": args.model,
+                "python": sys.executable,
+                "torch": torch.__version__,
+                "cuda_build": torch.version.cuda,
+                "cuda_device": torch.cuda.get_device_name(torch.cuda.current_device())
+                if args.device.startswith("cuda")
+                else None,
+                "train_items": dm.train_items,
+                "validation_items": dm.val_items,
+                "spect_shape": list(batch["spect"].shape),
+                "loss": float(loss.detach()),
+                "gradient_l1_sum": grad_l1,
+                "optimizer_steps": 0,
+                "trainer_fit_calls": 0,
+            },
+            sort_keys=True,
+        )
+    )
 
 
 if __name__ == "__main__":

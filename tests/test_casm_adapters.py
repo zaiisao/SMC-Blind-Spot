@@ -29,17 +29,36 @@ class CASMAdapterTests(unittest.TestCase):
         with zipfile.ZipFile(self.archive, "w", compression=zipfile.ZIP_STORED) as zf:
             for stem in ("train", "validation", "test"):
                 zf.writestr(f"{stem}/track.npy", npy_bytes(np.zeros((64, 128), dtype=np.float16)))
-                zf.writestr(f"{stem}/track_ps1.npy", npy_bytes(np.ones((64, 128), dtype=np.float16)))
+                zf.writestr(
+                    f"{stem}/track_ps1.npy", npy_bytes(np.ones((64, 128), dtype=np.float16))
+                )
         self.records = []
         for stem, downbeat in (("train", True), ("validation", False), ("test", True)):
-            self.records.append(type("Record", (), {
-                "recording_id": f"fixture/{stem}", "dataset_id": "fixture", "identity": stem,
-                "feature_path": str(self.archive), "annotation_path": str(self.annotation),
-                "beat_times": (0.1, 0.5, 0.9), "beat_positions": (1, 2, 3) if downbeat else None,
-                "downbeat_available": downbeat,
-            })())
-        self.partition = {"name": "fixture", "policy": {"exclude_datasets": ["smc", "gtzan"]},
-                          "recordings": {"train": ["fixture/train"], "validation": ["fixture/validation"], "test": ["fixture/test"]}}
+            self.records.append(
+                type(
+                    "Record",
+                    (),
+                    {
+                        "recording_id": f"fixture/{stem}",
+                        "dataset_id": "fixture",
+                        "identity": stem,
+                        "feature_path": str(self.archive),
+                        "annotation_path": str(self.annotation),
+                        "beat_times": (0.1, 0.5, 0.9),
+                        "beat_positions": (1, 2, 3) if downbeat else None,
+                        "downbeat_available": downbeat,
+                    },
+                )()
+            )
+        self.partition = {
+            "name": "fixture",
+            "policy": {"exclude_datasets": ["smc", "gtzan"]},
+            "recordings": {
+                "train": ["fixture/train"],
+                "validation": ["fixture/validation"],
+                "test": ["fixture/test"],
+            },
+        }
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -47,8 +66,14 @@ class CASMAdapterTests(unittest.TestCase):
     def context(self, augmentation=None):
         out = self.root / "run"
         out.mkdir(exist_ok=True)
-        return RunContext("fixture-run", self.root, out, self.partition,
-                          {"seed": 17, "hyperparameters": {}, "augmentation": augmentation or {}}, self.records)
+        return RunContext(
+            "fixture-run",
+            self.root,
+            out,
+            self.partition,
+            {"seed": 17, "hyperparameters": {}, "augmentation": augmentation or {}},
+            self.records,
+        )
 
     def test_adapters_are_registered_and_share_runtime_contract(self):
         self.assertIn("mscnn_casm", ADAPTERS)
@@ -57,8 +82,13 @@ class CASMAdapterTests(unittest.TestCase):
             ctx = self.context()
             prepared = adapter.prepare_data(ctx)
             manifest = json.loads((prepared / "manifest.json").read_text())
-            self.assertEqual(manifest["feature_contract"], {"bins": 128, "fps": 50.0, "representation": "Beat This log-Mel, stored float16"})
-            self.assertEqual(set(manifest["recordings"]), {"fixture/train", "fixture/validation", "fixture/test"})
+            self.assertEqual(
+                manifest["feature_contract"],
+                {"bins": 128, "fps": 50.0, "representation": "Beat This log-Mel, stored float16"},
+            )
+            self.assertEqual(
+                set(manifest["recordings"]), {"fixture/train", "fixture/validation", "fixture/test"}
+            )
             command = adapter.training_command(ctx)
             self.assertIn("--recipe", command)
             self.assertIn("beatlab_controlled_shift_tolerant_bce_v1", command)
@@ -81,11 +111,20 @@ class CASMAdapterTests(unittest.TestCase):
             adapter.prepare_data(ctx)
 
     def test_partition_policy_rejects_declared_exclusions(self):
-        bad = type("Record", (), {
-            "recording_id": "smc/secret", "dataset_id": "smc", "identity": "secret",
-            "feature_path": str(self.archive), "annotation_path": str(self.annotation),
-            "beat_times": (0.1,), "beat_positions": None, "downbeat_available": False,
-        })()
+        bad = type(
+            "Record",
+            (),
+            {
+                "recording_id": "smc/secret",
+                "dataset_id": "smc",
+                "identity": "secret",
+                "feature_path": str(self.archive),
+                "annotation_path": str(self.annotation),
+                "beat_times": (0.1,),
+                "beat_positions": None,
+                "downbeat_available": False,
+            },
+        )()
         ctx = self.context()
         ctx.records.append(bad)
         ctx.partition["recordings"]["train"].append("smc/secret")
@@ -94,7 +133,9 @@ class CASMAdapterTests(unittest.TestCase):
 
     def test_model_specific_inference_command_keeps_decoder_separate(self):
         ctx = self.context()
-        ctx.config.update({"decoder": "casm", "inference_checkpoint": str(self.root / "weights.pt")})
+        ctx.config.update(
+            {"decoder": "casm", "inference_checkpoint": str(self.root / "weights.pt")}
+        )
         for adapter in (MSCNNCASMAdapter(), TCNCASMAdapter()):
             cmd = adapter.inference_command(ctx, "/tmp/example.wav")
             self.assertIn("--decoder", cmd)
