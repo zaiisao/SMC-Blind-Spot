@@ -147,40 +147,6 @@ def prepare_run(
     ]
     by_id = {r.recording_id: r for r in records}
     init = config.get("initialization", "scratch")
-    init_checkpoints = []
-    init_config = config.get("initialization")
-    if isinstance(init_config, dict) and init_config.get("checkpoint"):
-        init_path = Path(init_config["checkpoint"]).expanduser().resolve()
-        if not init_path.is_file():
-            raise FileNotFoundError(f"initialization checkpoint missing: {init_path}")
-        init_checkpoints.append(
-            {
-                "argument": init_config.get("kind"),
-                "path": str(init_path),
-                "sha256": sha256_bytes(init_path.read_bytes()),
-            }
-        )
-    resume_path = config.get("resume_checkpoint")
-    if resume_path:
-        resume_path = Path(resume_path).expanduser().resolve()
-        if not resume_path.is_file():
-            raise FileNotFoundError(f"resume checkpoint missing: {resume_path}")
-        init_checkpoints.append(
-            {
-                "argument": "resume_checkpoint",
-                "path": str(resume_path),
-                "sha256": sha256_bytes(resume_path.read_bytes()),
-            }
-        )
-    for key in ("resume_checkpoint", "base_model", "init_encoder_from", "init_all_from"):
-        value = config.get("hyperparameters", {}).get(key)
-        if value:
-            path = Path(value).expanduser().resolve()
-            if not path.is_file():
-                raise FileNotFoundError(f"initialization checkpoint missing: {path}")
-            init_checkpoints.append(
-                {"argument": key, "path": str(path), "sha256": sha256_bytes(path.read_bytes())}
-            )
     provenance = {
         "schema": "beatlab.run-provenance.v1",
         "run_id": run["run_id"],
@@ -207,7 +173,6 @@ def prepare_run(
             )
             else "fresh_training"
         ),
-        "initialization_checkpoints": init_checkpoints,
         "resolved_configuration": {
             "model": config,
             "partition_name": run["partition"]["name"],
