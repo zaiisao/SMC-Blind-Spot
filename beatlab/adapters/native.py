@@ -137,13 +137,19 @@ def _patched_train_script(source: str, resume_signature: str = "unverified") -> 
 class NativeBeatTrackingAdapter:
     """Generate native-layout inputs and invoke an upstream native trainer."""
 
-    def __init__(self, name: str, repository: str | Path | None = None):
+    def __init__(
+        self,
+        python_executable: str | Path | None = None,
+        repository: str | Path | None = None,
+        *,
+        name: str | None = None,
+    ):
         if name not in MODEL_SOURCES:
             raise ValueError(f"unsupported native model {name}")
         default_repo, self.package_name, self.native_dataset_module = MODEL_SOURCES[name]
         self.name = name
         self.repository = Path(repository or default_repo).resolve()
-        self._active_python = None
+        self.python_executable = python_executable
         self._feature_archive_cache: dict[str, set[str]] = {}
 
     def environment_requirements(self) -> dict[str, str]:
@@ -154,7 +160,7 @@ class NativeBeatTrackingAdapter:
         }
 
     def _python_executable(self) -> Path:
-        configured = self._active_python or sys.executable
+        configured = self.python_executable or sys.executable
         executable = Path(configured).expanduser().resolve()
         if not executable.is_file() or not os.access(executable, os.X_OK):
             raise FileNotFoundError(
@@ -423,7 +429,6 @@ class NativeBeatTrackingAdapter:
         return out
 
     def training_command(self, context: RunContext) -> list[str]:
-        self._active_python = context.config.get("python_executable")
         overlay, revision = self._runtime_overlay(context)
         resume_checkpoint = context.config.get("resume_checkpoint")
         initialization = context.config.get("initialization", "scratch")
@@ -540,14 +545,15 @@ class NativeBeatTrackingAdapter:
 
     def execution_environment(self, context: RunContext) -> dict[str, str]:
         overlay = context.output_dir / "native_overlay"
-        env = dict(os.environ)
-        env["PYTHONPATH"] = str(overlay) + (
-            os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else ""
-        )
-        return env
+        return {"PYTHONPATH": str(overlay)}
 
     def inference_command(self, context: RunContext, audio_path: str) -> list[str]:
         return ["python", "-m", f"{self.package_name}.cli", audio_path]
+
+    def provenance(
+        self, context: RunContext, native_data: Path, recording_ids: list[str]
+    ) -> dict[str, Any]:
+        return {"native_overlay_patch_version": PATCH_VERSION}
 
     def collect_artifacts(self, context: RunContext) -> list[str]:
         return [
@@ -558,15 +564,27 @@ class NativeBeatTrackingAdapter:
 
 
 class BeatThisAdapter(NativeBeatTrackingAdapter):
-    def __init__(self, repository: str | Path = "third-party/beat_this"):
-        super().__init__("beat_this", repository)
+    def __init__(
+        self,
+        python_executable: str | Path | None = None,
+        repository: str | Path = "third-party/beat_this",
+    ):
+        super().__init__(python_executable, repository, name="beat_this")
 
 
 class ExploreThisAdapter(NativeBeatTrackingAdapter):
-    def __init__(self, repository: str | Path = "third-party/explore_this"):
-        super().__init__("explore_this", repository)
+    def __init__(
+        self,
+        python_executable: str | Path | None = None,
+        repository: str | Path = "third-party/explore_this",
+    ):
+        super().__init__(python_executable, repository, name="explore_this")
 
 
 class AlignBeatAdapter(NativeBeatTrackingAdapter):
-    def __init__(self, repository: str | Path = "third-party/AlignBeat"):
-        super().__init__("alignbeat", repository)
+    def __init__(
+        self,
+        python_executable: str | Path | None = None,
+        repository: str | Path = "third-party/AlignBeat",
+    ):
+        super().__init__(python_executable, repository, name="alignbeat")

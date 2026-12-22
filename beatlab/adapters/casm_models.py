@@ -30,12 +30,12 @@ MODEL_IDS = {"mscnn_casm": "mscnn", "tcn_casm": "tcn"}
 class CASMBackboneAdapter:
     """Adapter for one pinned CASM architecture and BeatLab run interface."""
 
-    def __init__(self, name: str, python_executable: str | Path | None = None):
+    def __init__(self, python_executable: str | Path | None = None, *, name: str | None = None):
         if name not in MODEL_IDS:
             raise ValueError(f"unsupported CASM model adapter: {name}")
         self.name = name
         self.architecture = MODEL_IDS[name]
-        self.python = Path(python_executable or sys.executable).expanduser().resolve()
+        self.python_executable = Path(python_executable or sys.executable).expanduser().resolve()
 
     def pinned_revision(self) -> str:
         revision = subprocess.check_output(
@@ -65,19 +65,18 @@ class CASMBackboneAdapter:
 
     def environment_requirements(self) -> dict[str, str]:
         return {
-            "python": str(self.python),
+            "python": str(self.python_executable),
             "torch": "CUDA-enabled PyTorch",
             "native_repository": str(CASM_ROOT),
             "feature_contract": "Beat This 128-bin log-Mel, 50 fps",
         }
 
     def execution_environment(self, context: RunContext) -> dict[str, str]:
-        env = dict(os.environ)
-        paths = [str(PINNED_BEATTHIS), str(CASM_ROOT / "mirex2026"), str(CASM_ROOT / "casm/src")]
-        if env.get("PYTHONPATH"):
-            paths.append(env["PYTHONPATH"])
-        env["PYTHONPATH"] = os.pathsep.join(paths)
-        return env
+        return {
+            "PYTHONPATH": os.pathsep.join(
+                [str(PINNED_BEATTHIS), str(CASM_ROOT / "mirex2026"), str(CASM_ROOT / "casm/src")]
+            )
+        }
 
     @staticmethod
     def _feature_members(record: Recording, augmentations: dict[str, Any]) -> list[str]:
@@ -319,7 +318,7 @@ class CASMBackboneAdapter:
         hyperparameters = dict(context.config.get("hyperparameters", {}))
         hyperparameters["augmentations"] = dict(context.config.get("augmentation", {}))
         args = [
-            str(self.python),
+            str(self.python_executable),
             str(TRAIN_SCRIPT),
             "--architecture",
             self.architecture,
@@ -344,7 +343,7 @@ class CASMBackboneAdapter:
             or context.output_dir / "checkpoints/latest.pt"
         )
         return [
-            str(self.python),
+            str(self.python_executable),
             str(INFER_SCRIPT),
             "--architecture",
             self.architecture,
@@ -360,6 +359,17 @@ class CASMBackboneAdapter:
             json.dumps(context.config.get("hyperparameters", {}), sort_keys=True),
         ]
 
+    def provenance(
+        self, context: RunContext, native_data: Path, recording_ids: list[str]
+    ) -> dict[str, Any]:
+        return {
+            "native_overlay_patch_version": "beatlab-controlled-casm-training-v1",
+            "training_recipe": context.config.get(
+                "training_recipe", "beatlab_controlled_shift_tolerant_bce_v1"
+            ),
+            "feature_manifest": str(native_data / "manifest.json"),
+        }
+
     def collect_artifacts(self, context: RunContext) -> list[str]:
         return [
             str(context.output_dir / "native_data/manifest.json"),
@@ -369,10 +379,10 @@ class CASMBackboneAdapter:
 
 
 class MSCNNCASMAdapter(CASMBackboneAdapter):
-    def __init__(self, **kwargs: Any):
-        super().__init__("mscnn_casm", **kwargs)
+    def __init__(self, python_executable: str | Path | None = None):
+        super().__init__(python_executable, name="mscnn_casm")
 
 
 class TCNCASMAdapter(CASMBackboneAdapter):
-    def __init__(self, **kwargs: Any):
-        super().__init__("tcn_casm", **kwargs)
+    def __init__(self, python_executable: str | Path | None = None):
+        super().__init__(python_executable, name="tcn_casm")

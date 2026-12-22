@@ -15,6 +15,7 @@ from beatlab.adapters.casm_models import MSCNNCASMAdapter, TCNCASMAdapter
 from beatlab.adapters.native import AlignBeatAdapter, BeatThisAdapter, ExploreThisAdapter
 from beatlab.datasets.registry import Recording, read_registry
 from beatlab.partitions.engine import load_manifest
+from beatlab.scheduler.runner import run_plan
 
 ADAPTERS = {
     "beat_this": BeatThisAdapter,
@@ -124,10 +125,7 @@ def prepare_run(
     model = run["model"]
     if model not in ADAPTERS:
         raise ValueError(f"model has no adapter: {model}")
-    if model in {"mscnn_casm", "tcn_casm"}:
-        adapter = ADAPTERS[model](python_executable=run["model_config"].get("python_executable"))
-    else:
-        adapter = ADAPTERS[model]()
+    adapter = ADAPTERS[model](python_executable=run["model_config"].get("python_executable"))
     actual_revision = adapter.pinned_revision()
     expected_revision = run.get("upstream_revision", "unknown")
     if expected_revision != "unknown" and actual_revision != expected_revision:
@@ -140,12 +138,6 @@ def prepare_run(
     output_dir = (project_root / run["output_dir"] / run["run_id"]).resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
     config = {**run["model_config"], "seed": run["seed"]}
-    if model == "beat_transformer":
-        config["python_executable"] = config.get("python_executable") or run.get(
-            "python_executable"
-        )
-        if not config.get("feature_cache"):
-            raise ValueError("Beat Transformer model config must specify feature_cache")
     context = RunContext(run["run_id"], project_root, output_dir, run["manifest"], config, records)
     native_data = adapter.prepare_data(context)
     command = adapter.training_command(context)
@@ -230,28 +222,7 @@ def prepare_run(
         "checkpoint_directory": str(output_dir / "checkpoints"),
         "checkpoint_inputs": current_checkpoint_inputs,
     }
-    if model in {"mscnn_casm", "tcn_casm"}:
-        provenance["native_overlay_patch_version"] = "beatlab-controlled-casm-training-v1"
-        provenance["training_recipe"] = config.get(
-            "training_recipe", "beatlab_controlled_shift_tolerant_bce_v1"
-        )
-        provenance["feature_manifest"] = str(native_data / "manifest.json")
-    if model == "beat_transformer":
-        from beatlab.features.beat_transformer import safe_id
-
-        cache_root = Path(config["feature_cache"]).expanduser().resolve()
-        provenance["feature_provenance"] = {
-            rid: json.loads((cache_root / safe_id(rid) / "demixed.json").read_text())
-            for rid in selected_ids
-            if (cache_root / safe_id(rid) / "demixed.json").is_file()
-        }
-        provenance["native_overlay_patch_version"] = (
-            "beatlab-explicit-membership-native-targets-seeded-augment-v1"
-        )
-    elif model in {"beat_this", "explore_this", "alignbeat"}:
-        from beatlab.adapters.native import PATCH_VERSION
-
-        provenance["native_overlay_patch_version"] = PATCH_VERSION
+    provenance.update(adapter.provenance(context, native_data, selected_ids))
     prov = output_dir / "provenance.json"
     prov.write_text(json.dumps(provenance, sort_keys=True, indent=2) + "\n")
     plan = {
@@ -264,20 +235,6 @@ def prepare_run(
         "native_data": str(native_data),
         "environment": adapter.execution_environment(context),
     }
-    if model == "beat_transformer":
-        plan["runtime_pythonpath"] = [str(output_dir / "native_overlay/code")]
-        if config.get("compatibility_overlay"):
-            plan["runtime_pythonpath"].append(str(config["compatibility_overlay"]))
-    elif model in {"beat_this", "explore_this", "alignbeat"}:
-        plan["runtime_pythonpath"] = [str(output_dir / "native_overlay")]
-    elif model in {"mscnn_casm", "tcn_casm"}:
-        from beatlab.adapters.casm_models import CASM_ROOT, PINNED_BEATTHIS
-
-        plan["runtime_pythonpath"] = [
-            str(PINNED_BEATTHIS),
-            str(CASM_ROOT / "mirex2026"),
-            str(CASM_ROOT / "casm/src"),
-        ]
     return plan
 
 
@@ -299,12 +256,10 @@ def prepare_swarm(
         manifests[part["name"]] = load_manifest(path, records)
     parent = current_parent_revision(project_root)
     upstream = {
-        m["name"]: (
-            ADAPTERS[m["name"]](python_executable=config.get("environments", {}).get(m["name"]))
-            if m["name"] in {"mscnn_casm", "tcn_casm"}
-            else ADAPTERS[m["name"]]()
+        model["name"]: ADAPTERS[model["name"]](
+            python_executable=config.get("environments", {}).get(model["name"])
         ).pinned_revision()
-        for m in config["models"]
+        for model in config["models"]
     }
     runs = expand(
         config,
@@ -324,6 +279,4 @@ def execute(
 ) -> int:
     if not execute_requested:
         return 0
-    return subprocess.run(
-        plan["command"], cwd=project_root, env=plan["environment"], check=False
-    ).returncode
+    return run_plan(plan, project_root or Path.cwd())

@@ -60,9 +60,9 @@ def _resume_signature(context: RunContext, revision: str) -> str:
 class BeatTransformerAdapter:
     name = "beat_transformer"
 
-    def __init__(self, repository: str | Path | None = None):
-        self.repository = Path(repository or REPOSITORY).resolve()
-        self._python = None
+    def __init__(self, python_executable: str | Path | None = None):
+        self.repository = REPOSITORY.resolve()
+        self.python_executable = python_executable
 
     def pinned_revision(self) -> str:
         return subprocess.check_output(
@@ -78,7 +78,7 @@ class BeatTransformerAdapter:
         }
 
     def _python_executable(self) -> Path:
-        path = Path(self._python or sys.executable).expanduser()
+        path = Path(self.python_executable or sys.executable).expanduser()
         path = (PROJECT_ROOT / path) if not path.is_absolute() else path
         path = Path(os.path.abspath(path))
         if not path.is_file() or not os.access(path, os.X_OK):
@@ -368,7 +368,6 @@ print(np.__version__, torch.__version__, librosa.__version__, madmom.__version__
         return overlay
 
     def training_command(self, context: RunContext) -> list[str]:
-        self._python = context.config.get("python_executable")
         self.environment_check(self._python_executable())
         overlay = self._runtime_overlay(context)
         hyper = dict(context.config.get("hyperparameters", {}))
@@ -401,16 +400,12 @@ print(np.__version__, torch.__version__, librosa.__version__, madmom.__version__
         return [str(self._python_executable()), str(overlay / "code/train.py"), "0", "0", "0"]
 
     def execution_environment(self, context: RunContext) -> dict[str, str]:
-        env = dict(os.environ)
         overlay = context.output_dir / "native_overlay/code"
         additions = [str(overlay)]
         configured = context.config.get("compatibility_overlay")
         if configured:
             additions.append(str(Path(configured).expanduser()))
-        env["PYTHONPATH"] = os.pathsep.join(
-            additions + ([env["PYTHONPATH"]] if env.get("PYTHONPATH") else [])
-        )
-        return env
+        return {"PYTHONPATH": os.pathsep.join(additions)}
 
     def inference_command(self, context: RunContext, audio_path: str) -> list[str]:
         command = [
@@ -428,6 +423,21 @@ print(np.__version__, torch.__version__, librosa.__version__, madmom.__version__
             if key in {"dmodel", "nhead", "d_hid", "nlayers", "dropout", "attn_len"}:
                 command.extend(["--" + key.replace("_", "-"), str(value)])
         return command
+
+    def provenance(
+        self, context: RunContext, native_data: Path, recording_ids: list[str]
+    ) -> dict[str, object]:
+        cache_root = Path(context.config["feature_cache"]).expanduser().resolve()
+        return {
+            "feature_provenance": {
+                recording_id: json.loads(
+                    (cache_root / safe_id(recording_id) / "demixed.json").read_text()
+                )
+                for recording_id in recording_ids
+                if (cache_root / safe_id(recording_id) / "demixed.json").is_file()
+            },
+            "native_overlay_patch_version": PATCH_VERSION,
+        }
 
     def collect_artifacts(self, context: RunContext) -> list[str]:
         return [

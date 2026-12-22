@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import fcntl
 import json
 import os
-import subprocess
 import tempfile
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+from beatlab.scheduler.runner import run_plan
+from beatlab.scheduler.swarm import ADAPTERS, checkpoint_inputs
 
 QUEUE_SCHEMA = "beatlab.queue.v2"
 
@@ -86,9 +89,8 @@ def queue_status(path: str | Path) -> dict[str, Any]:
 
 
 def _new_job(plan: dict[str, Any]) -> dict[str, Any]:
-    # Adapter environments inherit os.environ. Persisting the prepared plan
-    # verbatim would therefore serialize credentials and unrelated variables.
-    persisted_plan = {key: value for key, value in plan.items() if key != "environment"}
+    # Adapter environments contain only explicit runtime additions.
+    persisted_plan = dict(plan)
     return {
         "run_id": plan["run"]["run_id"],
         "model": plan["adapter"],
@@ -106,43 +108,21 @@ def _new_job(plan: dict[str, Any]) -> dict[str, Any]:
 
 def _run_job(job: dict[str, Any], gpu: str, project_root: Path) -> tuple[int, str | None]:
     plan = job["plan"]
-    command = plan["command"]
-    env = dict(os.environ)
-    # NativeAdapter.execution_environment only adds the isolated source
-    # overlay to PYTHONPATH; reconstruct that small delta at launch time.
-    overlay = Path(command[1]).parent.parent if len(command) > 1 else None
-    explicit_pythonpath = plan.get("runtime_pythonpath", [])
-    if explicit_pythonpath or overlay is not None:
-        entries = [str(x) for x in explicit_pythonpath]
-        if not entries and overlay is not None:
-            entries.append(str(overlay))
-        inherited_pythonpath = env.get("PYTHONPATH")
-        if inherited_pythonpath:
-            entries.append(inherited_pythonpath)
-        env["PYTHONPATH"] = os.pathsep.join(entries)
-    env["CUDA_VISIBLE_DEVICES"] = gpu
-    env["PYTHONUNBUFFERED"] = "1"
     log_path = Path(job["log"])
     log_path.parent.mkdir(parents=True, exist_ok=True)
     with log_path.open("a", buffering=1) as log:
         log.write(f"\n[{_now()}] attempt {job['attempts']} assigned GPU {gpu}\n")
-        log.write("command: " + " ".join(map(str, command)) + "\n")
+        log.write("command: " + " ".join(map(str, plan["command"])) + "\n")
         try:
-            result = subprocess.run(
-                command,
-                cwd=project_root,
-                env=env,
-                stdout=log,
-                stderr=subprocess.STDOUT,
-                check=False,
-            )
+            result_code = run_plan(plan, project_root, gpu=gpu, output=log)
+            log.write(f"return code: {result_code}\n")
         except Exception as exc:  # record launch errors as failed jobs
             log.write(f"[{_now()}] launch failure: {type(exc).__name__}: {exc}\n")
             return 127, f"{type(exc).__name__}: {exc}"
-        return result.returncode, None
+        return result_code, None
 
 
-def run_queue(
+def _run_queue(
     plans: list[dict[str, Any]],
     state_path: str | Path,
     gpu_pool: list[str | int],
@@ -176,17 +156,25 @@ def run_queue(
                 "queue state has running jobs from an interrupted scheduler; inspect their logs/processes before resuming"
             )
         old_ids = {job["run_id"] for job in state["jobs"]}
+        for job in state["jobs"]:
+            persisted_run = job.get("plan", {}).get("run", {})
+            model_name = persisted_run.get("model")
+            if model_name not in ADAPTERS:
+                raise ValueError(f"queued job has an unknown model: {model_name}")
+            model_config = persisted_run.get("model_config", {})
+            adapter = ADAPTERS[model_name](python_executable=model_config.get("python_executable"))
+            expected_revision = persisted_run.get("upstream_revision")
+            if adapter.pinned_revision() != expected_revision:
+                raise ValueError(f"source revision changed for queued run {job['run_id']}")
+            if checkpoint_inputs(model_config, root) != persisted_run.get("checkpoint_inputs", []):
+                raise ValueError(f"checkpoint inputs changed for queued run {job['run_id']}")
         if plan_by_id and old_ids != set(plan_by_id):
             raise ValueError(
                 "resume plans do not match queue run IDs; omit re-planning and resume the persisted queue"
             )
         for job in state["jobs"]:
             if plan_by_id:
-                job["plan"] = {
-                    key: value
-                    for key, value in plan_by_id[job["run_id"]].items()
-                    if key != "environment"
-                }
+                job["plan"] = {key: value for key, value in plan_by_id[job["run_id"]].items()}
             if job["status"] == "failed":
                 job.update(
                     status="queued",
@@ -253,3 +241,23 @@ def run_queue(
                 free_gpus.append(gpu)
 
     return queue_status(path)
+
+
+def run_queue(
+    plans: list[dict[str, Any]],
+    state_path: str | Path,
+    gpu_pool: list[str | int],
+    project_root: str | Path,
+    *,
+    resume: bool = False,
+) -> dict[str, Any]:
+    """Serialize access to one queue state file across scheduler processes."""
+    path = Path(state_path).resolve()
+    lock_path = path.with_suffix(path.suffix + ".lock")
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with lock_path.open("a") as lock_file:
+        try:
+            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            raise RuntimeError(f"queue is already being managed: {path}") from error
+        return _run_queue(plans, path, gpu_pool, project_root, resume=resume)
