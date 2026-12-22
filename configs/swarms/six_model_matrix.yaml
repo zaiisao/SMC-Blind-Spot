@@ -1,0 +1,17 @@
+# Planning example only. Do not execute without verifying manifests and caches.
+output_dir: experiments/beatlab/six-model-matrix
+seeds: [0, 1]
+gpu: true
+gpu_pool: [0, 1]
+models:
+  - model_config: configs/models/beat_this.yaml
+  - model_config: configs/models/explore_this.yaml
+  - model_config: configs/models/alignbeat.yaml
+  - model_config: configs/models/beat_transformer.yaml
+  - model_config: configs/models/mscnn_casm.yaml
+  - model_config: configs/models/tcn_casm.yaml
+partitions:
+  - name: smc_blind_spot
+    manifest: configs/partitions/smc_blind_spot.json
+  - name: beat-transformer-smoke
+    manifest: experiments/beatlab/beat_transformer_v2/smoke-partition.json

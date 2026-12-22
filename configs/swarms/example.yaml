@@ -1,22 +1,23 @@
-data_dir: data/beatlab/native-source
 environment_config: environments/research.yaml
 output_dir: experiments/beatlab
 gpu: true
 seeds: [0, 1]
 models:
-  - name: beat_this
-    hyperparameters:
-      max_epochs: 2
-      batch_size: 2
-  - name: explore_this
-    hyperparameters:
-      max_epochs: 2
-      batch_size: 2
-  - name: alignbeat
-    initialization: scratch
-    hyperparameters:
-      max_epochs: 2
-      batch_size: 2
+  - model_config: configs/models/beat_this.yaml
+    overrides:
+      hyperparameters:
+        max_epochs: 2
+        batch_size: 2
+  - model_config: configs/models/explore_this.yaml
+    overrides:
+      hyperparameters:
+        max_epochs: 2
+        batch_size: 2
+  - model_config: configs/models/alignbeat.yaml
+    overrides:
+      hyperparameters:
+        max_epochs: 2
+        batch_size: 2
 partitions:
-  - name: example
-    manifest: experiments/partitions/example.json
+  - name: smc_blind_spot
+    manifest: configs/partitions/smc_blind_spot.json

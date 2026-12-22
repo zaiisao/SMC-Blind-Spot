@@ -18,4 +18,3 @@ hyperparameters:
     sum_head: false
     frequency_adapter: madmom_74
     original_spect_dim: 74
-augmentation: {}

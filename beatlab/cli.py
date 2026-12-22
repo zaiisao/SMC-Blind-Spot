@@ -1,170 +1,211 @@
+"""Command line entry point for BeatLab dataset and experiment workflows."""
+
 from __future__ import annotations
 
 import argparse
 import json
+from collections import Counter
 from pathlib import Path
 from typing import Sequence
 
-import yaml
-
+from beatlab.config import (
+    PROJECT_ROOT,
+    load_environment_assets,
+    load_partition_config,
+    load_yaml,
+    resolve_path,
+    resolve_swarm_config,
+)
 from beatlab.datasets.registry import BeatThisImporter, read_registry, write_registry
 from beatlab.partitions.engine import create_partition, load_manifest, save_manifest
 from beatlab.scheduler.queue import queue_status, run_queue
-from beatlab.scheduler.swarm import prepare_swarm
+from beatlab.scheduler.swarm import execute, prepare_swarm
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
+def build_parser() -> argparse.ArgumentParser:
+    """Define the public BeatLab commands and their arguments."""
+    parser = argparse.ArgumentParser(prog="beatlab")
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    dataset = commands.add_parser("dataset").add_subparsers(dest="action", required=True)
+    dataset_import = dataset.add_parser("import")
+    dataset_import.add_argument("--annotations")
+    dataset_import.add_argument("--revision", default="c3c47fd37d3074d9f8119f18bbf460f909609f22")
+    dataset_import.add_argument("--output", default="data/beatlab/recordings.jsonl")
+    dataset_import.add_argument("--audio-root")
+    dataset_import.add_argument("--feature-root")
+    dataset_import.add_argument(
+        "--environment-config",
+        help="load annotation, audio and feature roots from an environment YAML",
+    )
+    dataset_inspect = dataset.add_parser("inspect")
+    dataset_inspect.add_argument("registry")
+
+    partition = commands.add_parser("partition").add_subparsers(dest="action", required=True)
+    partition_create = partition.add_parser("create")
+    partition_create.add_argument("registry")
+    partition_create.add_argument("--config", required=True)
+    partition_create.add_argument("--output", required=True)
+    partition_inspect = partition.add_parser("inspect")
+    partition_inspect.add_argument("manifest")
+    partition_inspect.add_argument("--registry")
+
+    swarm = commands.add_parser("swarm").add_subparsers(dest="action", required=True)
+    for action in ("plan", "run"):
+        swarm_action = swarm.add_parser(action)
+        swarm_action.add_argument("config")
+        swarm_action.add_argument("--registry", required=True)
+        swarm_action.add_argument(
+            "--execute",
+            action="store_true",
+            help="required by swarm run before any run files are prepared",
+        )
+
+    queue = commands.add_parser("queue").add_subparsers(dest="action", required=True)
+    queue_run = queue.add_parser("run", help="execute prepared runs concurrently on GPUs")
+    queue_run.add_argument("config")
+    queue_run.add_argument("--registry", required=True)
+    queue_run.add_argument("--gpu-pool", help="comma-separated device IDs, for example 0,1")
+    queue_run.add_argument("--state-file", help="persistent queue state JSON")
+    queue_run.add_argument(
+        "--resume", action="store_true", help="keep succeeded jobs and retry failed jobs"
+    )
+    queue_run.add_argument(
+        "--execute", action="store_true", help="required confirmation to launch queued jobs"
+    )
+    queue_status_parser = queue.add_parser("status", help="show persisted queue status")
+    queue_status_parser.add_argument("--state-file", required=True)
+    return parser
+
+
+def _dataset_import(arguments: argparse.Namespace) -> int:
+    assets = (
+        load_environment_assets(arguments.environment_config)
+        if arguments.environment_config
+        else {}
+    )
+    annotations = resolve_path(
+        arguments.annotations or assets.get("annotations", "third-party/beat_this_annotations")
+    )
+    audio_root = arguments.audio_root or assets.get("audio")
+    feature_root = arguments.feature_root or assets.get("features")
+    records = BeatThisImporter(
+        annotations,
+        arguments.revision,
+        resolve_path(audio_root) if audio_root else None,
+        resolve_path(feature_root) if feature_root else None,
+    ).import_all()
+    output_path = resolve_path(arguments.output)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    write_registry(records, output_path)
+    print(json.dumps({"recordings": len(records), "output": str(output_path)}))
+    return 0
+
+
+def _dataset_inspect(arguments: argparse.Namespace) -> int:
+    records = read_registry(resolve_path(arguments.registry))
+    print(
+        json.dumps(
+            {
+                "recordings": len(records),
+                "datasets": dict(Counter(record.dataset_id for record in records)),
+                "downbeat_available": sum(record.downbeat_available for record in records),
+                "annotation_problem_count": sum(
+                    bool(record.annotation_issues) for record in records
+                ),
+                "annotation_problems": [
+                    {"recording_id": record.recording_id, "issues": list(record.annotation_issues)}
+                    for record in records
+                    if record.annotation_issues
+                ],
+            },
+            indent=2,
+        )
+    )
+    return 0
+
+
+def _partition_create(arguments: argparse.Namespace) -> int:
+    config = load_partition_config(arguments.config)
+    records = read_registry(resolve_path(arguments.registry))
+    manifest = create_partition(records, **config)
+    save_manifest(manifest, resolve_path(arguments.output))
+    print(json.dumps(manifest["counts"], indent=2))
+    return 0
+
+
+def _partition_inspect(arguments: argparse.Namespace) -> int:
+    records = read_registry(resolve_path(arguments.registry)) if arguments.registry else None
+    manifest = load_manifest(resolve_path(arguments.manifest), records)
+    print(json.dumps(manifest, indent=2))
+    return 0
+
+
+def _load_swarm(arguments: argparse.Namespace) -> dict:
+    return resolve_swarm_config(load_yaml(arguments.config))
+
+
+def _swarm_action(arguments: argparse.Namespace) -> int:
+    if arguments.action == "run" and not arguments.execute:
+        raise SystemExit("swarm run requires explicit --execute before preparing run files")
+    config = _load_swarm(arguments)
+    plans = prepare_swarm(config, resolve_path(arguments.registry), PROJECT_ROOT)
+    for plan in plans:
+        print(
+            json.dumps(
+                {key: value for key, value in plan.items() if key != "environment"}, indent=2
+            )
+        )
+        if arguments.action == "run":
+            result = execute(plan, True, PROJECT_ROOT)
+            if result:
+                return result
+    return 0
+
+
+def _queue_action(arguments: argparse.Namespace) -> int:
+    if arguments.action == "status":
+        print(json.dumps(queue_status(resolve_path(arguments.state_file)), indent=2))
+        return 0
+    if not arguments.execute:
+        raise SystemExit(
+            "queue run requires explicit --execute before preparing or scheduling work"
+        )
+    config = _load_swarm(arguments)
+    plans = (
+        []
+        if arguments.resume
+        else prepare_swarm(config, resolve_path(arguments.registry), PROJECT_ROOT)
+    )
+    configured_pool = arguments.gpu_pool or config.get("gpu_pool", ["0"])
+    if isinstance(configured_pool, str):
+        gpu_pool = [device.strip() for device in configured_pool.split(",") if device.strip()]
+    else:
+        gpu_pool = [str(device) for device in configured_pool]
+    state_file = (
+        resolve_path(arguments.state_file)
+        if arguments.state_file
+        else resolve_path(Path(config["output_dir"]) / "queue-state.json")
+    )
+    result = run_queue(plans, state_file, gpu_pool, PROJECT_ROOT, resume=arguments.resume)
+    print(json.dumps(result, indent=2))
+    return 1 if result["counts"]["failed"] else 0
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="beatlab")
-    commands = parser.add_subparsers(dest="command", required=True)
-    dataset = commands.add_parser("dataset").add_subparsers(dest="action", required=True)
-    imp = dataset.add_parser("import")
-    imp.add_argument("--annotations")
-    imp.add_argument("--revision", default="c3c47fd37d3074d9f8119f18bbf460f909609f22")
-    imp.add_argument("--output", default="data/beatlab/recordings.jsonl")
-    imp.add_argument("--audio-root")
-    imp.add_argument("--feature-root")
-    imp.add_argument(
-        "--environment-config",
-        help="load annotation and feature roots from a research environment YAML",
-    )
-    inspect = dataset.add_parser("inspect")
-    inspect.add_argument("registry")
-    partition = commands.add_parser("partition").add_subparsers(dest="action", required=True)
-    create = partition.add_parser("create")
-    create.add_argument("registry")
-    create.add_argument("--config", required=True)
-    create.add_argument("--output", required=True)
-    pinsp = partition.add_parser("inspect")
-    pinsp.add_argument("manifest")
-    pinsp.add_argument("--registry")
-    swarm = commands.add_parser("swarm").add_subparsers(dest="action", required=True)
-    for action in ("plan", "run"):
-        sp = swarm.add_parser(action)
-        sp.add_argument("config")
-        sp.add_argument("--registry", required=True)
-        sp.add_argument(
-            "--execute",
-            action="store_true",
-            help="execute native training commands; otherwise only prepare and print",
-        )
-    queue = commands.add_parser("queue").add_subparsers(dest="action", required=True)
-    qrun = queue.add_parser(
-        "run", help="execute prepared runs concurrently across a local GPU pool"
-    )
-    qrun.add_argument("config")
-    qrun.add_argument("--registry", required=True)
-    qrun.add_argument("--gpu-pool", help="comma-separated device IDs, for example 0,1")
-    qrun.add_argument(
-        "--state-file", help="persistent queue state JSON (defaults below output_dir)"
-    )
-    qrun.add_argument(
-        "--resume", action="store_true", help="keep succeeded jobs and retry failed jobs"
-    )
-    qrun.add_argument(
-        "--execute",
-        action="store_true",
-        help="required confirmation to launch queued training jobs",
-    )
-    qstatus = queue.add_parser("status", help="show persisted queue status")
-    qstatus.add_argument("--state-file", required=True)
-    args = parser.parse_args(argv)
-    if args.command == "dataset" and args.action == "import":
-        assets = {}
-        if args.environment_config:
-            env_path = Path(args.environment_config)
-            if not env_path.is_absolute():
-                env_path = PROJECT_ROOT / env_path
-            assets = yaml.safe_load(env_path.read_text()).get("assets", {})
-        annotations = args.annotations or assets.get(
-            "annotations", "third-party/beat_this_annotations"
-        )
-        audio_root = args.audio_root or assets.get("audio")
-        feature_root = args.feature_root or assets.get("features")
-        records = BeatThisImporter(
-            annotations, args.revision, audio_root, feature_root
-        ).import_all()
-        Path(args.output).parent.mkdir(parents=True, exist_ok=True)
-        write_registry(records, args.output)
-        print(json.dumps({"recordings": len(records), "output": args.output}))
-        return 0
-    if args.command == "dataset":
-        rows = read_registry(args.registry)
-        from collections import Counter
-
-        print(
-            json.dumps(
-                {
-                    "recordings": len(rows),
-                    "datasets": dict(Counter(r.dataset_id for r in rows)),
-                    "downbeat_available": sum(r.downbeat_available for r in rows),
-                    "annotation_problem_count": sum(bool(r.annotation_issues) for r in rows),
-                    "annotation_problems": [
-                        {"recording_id": r.recording_id, "issues": list(r.annotation_issues)}
-                        for r in rows
-                        if r.annotation_issues
-                    ],
-                },
-                indent=2,
-            )
-        )
-        return 0
-    if args.command == "partition" and args.action == "create":
-        config = yaml.safe_load(Path(args.config).read_text())
-        manifest = create_partition(read_registry(args.registry), **config)
-        save_manifest(manifest, args.output)
-        print(json.dumps(manifest["counts"], indent=2))
-        return 0
-    if args.command == "partition":
-        records = read_registry(args.registry) if args.registry else None
-        print(json.dumps(load_manifest(args.manifest, records), indent=2))
-        return 0
-    if args.command == "queue" and args.action == "status":
-        print(json.dumps(queue_status(args.state_file), indent=2))
-        return 0
-    config = yaml.safe_load(Path(args.config).read_text())
-    environment_config = config.pop("environment_config", None)
-    if environment_config:
-        env_path = Path(environment_config)
-        if not env_path.is_absolute():
-            env_path = PROJECT_ROOT / env_path
-        env_data = yaml.safe_load(env_path.read_text())
-        config["environments"] = env_data["models"]
-    plans = (
-        []
-        if args.command == "queue" and args.resume
-        else prepare_swarm(config, args.registry, PROJECT_ROOT)
-    )
-    if args.command == "queue":
-        if not args.execute:
-            raise SystemExit("queue run only schedules work with explicit --execute")
-        pool_arg = args.gpu_pool or config.get("gpu_pool")
-        if isinstance(pool_arg, str):
-            pool = [x.strip() for x in pool_arg.split(",") if x.strip()]
-        elif isinstance(pool_arg, list):
-            pool = [str(x) for x in pool_arg]
-        else:
-            pool = ["0"]
-        state_file = (
-            Path(args.state_file)
-            if args.state_file
-            else Path(config["output_dir"]) / "queue-state.json"
-        )
-        if not state_file.is_absolute():
-            state_file = PROJECT_ROOT / state_file
-        result = run_queue(plans, state_file, pool, PROJECT_ROOT, resume=args.resume)
-        print(json.dumps(result, indent=2))
-        return 1 if result["counts"]["failed"] else 0
-    for plan in plans:
-        print(json.dumps({k: v for k, v in plan.items() if k != "environment"}, indent=2))
-        if args.action == "run" and args.execute:
-            from beatlab.scheduler.swarm import execute
-
-            code = execute(plan, True, PROJECT_ROOT)
-            if code:
-                return code
-    return 0
+    parser = build_parser()
+    arguments = parser.parse_args(argv)
+    handlers = {
+        ("dataset", "import"): _dataset_import,
+        ("dataset", "inspect"): _dataset_inspect,
+        ("partition", "create"): _partition_create,
+        ("partition", "inspect"): _partition_inspect,
+        ("swarm", "plan"): _swarm_action,
+        ("swarm", "run"): _swarm_action,
+        ("queue", "run"): _queue_action,
+        ("queue", "status"): _queue_action,
+    }
+    return handlers[(arguments.command, arguments.action)](arguments)
 
 
 if __name__ == "__main__":

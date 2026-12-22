@@ -1,5 +1,4 @@
 name: beat_this
-status: implemented
 hyperparameters:
   batch_size: 8
   max_epochs: 100

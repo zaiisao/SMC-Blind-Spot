@@ -1,5 +1,4 @@
 name: beat_transformer
-status: implemented
 feature_cache: /disk1/jaehoon/beat_transformer_cache
 hyperparameters:
   dmodel: 256

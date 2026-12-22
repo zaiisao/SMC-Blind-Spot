@@ -1,6 +1,4 @@
 name: alignbeat
-status: implemented
-initialization: scratch
 hyperparameters:
   batch_size: 8
   max_epochs: 20

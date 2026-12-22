@@ -1,3 +1,4 @@
+model: beat_transformer
 name: beatlab-beat-transformer
 python: /home/sogang/mnt/db_2/anaconda3/envs/beatlab-beat-transformer/bin/python
 base_environment: /home/sogang/mnt/db_2/anaconda3/envs/analyze-smc
