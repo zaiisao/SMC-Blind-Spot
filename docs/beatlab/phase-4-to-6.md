@@ -83,7 +83,7 @@ CUDA_VISIBLE_DEVICES=2 OMP_NUM_THREADS=1 \
   /disk4/anaconda3/envs/beatlab-beat-transformer/bin/python -m pytest -q tests
 ```
 
-Results: Ruff formatting completed; Ruff lint passed; the complete first-party suite reported **55 passed**, **13 subtests passed**, and **5 warnings** in 4.09 seconds. Warnings were upstream/dependency deprecations (madmom/pkg_resources and SciPy). No training tests were launched by pytest; the small explicit queue jobs above were separately authorized integration checks.
+Results: Ruff format check and lint passed; the complete first-party suite reported **57 passed**, **13 subtests passed**, and **5 warnings** in 5.74 seconds. Warnings were upstream/dependency deprecations (madmom/pkg_resources and SciPy). No training tests were launched by pytest; the small explicit queue jobs above were separately authorized integration checks.
 
 ## Remaining limits
 
