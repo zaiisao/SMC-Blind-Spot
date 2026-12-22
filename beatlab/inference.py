@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import subprocess
 from pathlib import Path
@@ -19,7 +18,7 @@ from beatlab.config import (
     resolve_path,
 )
 from beatlab.datasets.registry import Recording, read_registry
-from beatlab.hashing import sha256_file
+from beatlab.hashing import sha256_file, sha256_json
 from beatlab.partitions.engine import load_manifest
 from beatlab.predictions import write_predictions
 from beatlab.scheduler.runner import run_plan
@@ -54,10 +53,8 @@ def _checkpoint_provenance(checkpoint: Path) -> dict[str, Any] | None:
 
 
 def _verify_checkpoint_config(
-    model_name: str, model_config: dict[str, Any], provenance: dict[str, Any] | None
+    model_name: str, model_config: dict[str, Any], provenance: dict[str, Any]
 ) -> None:
-    if provenance is None:
-        raise ValueError("checkpoint has no adjacent BeatLab provenance.json")
     saved_config = provenance.get("resolved_configuration", {}).get("model", {})
     saved_hyper = saved_config.get("hyperparameters", {})
     current_hyper = model_config.get("hyperparameters", {})
@@ -164,8 +161,7 @@ def run_inference(
         )
     _verify_checkpoint_config(model_name, model_config, provenance)
     checkpoint_hash = sha256_file(checkpoint)
-    config_json = json.dumps(model_config, sort_keys=True, separators=(",", ":"), allow_nan=False)
-    config_hash = hashlib.sha256(config_json.encode()).hexdigest()
+    config_hash = sha256_json(model_config, compact=True, allow_nan=False)
     manifest_hash = sha256_file(manifest_path)
     run_identity = {
         "model": model_name,
@@ -176,7 +172,7 @@ def run_inference(
         "role": role,
         "recording_ids": selected_ids,
     }
-    run_id = hashlib.sha256(json.dumps(run_identity, sort_keys=True).encode()).hexdigest()[:16]
+    run_id = sha256_json(run_identity)[:16]
     model_config.update(
         inference_checkpoint=str(checkpoint),
         feature_cache=model_config.get("feature_cache"),

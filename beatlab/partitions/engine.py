@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import math
 import random
@@ -11,6 +10,7 @@ from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
 
 from beatlab.datasets.registry import Recording
+from beatlab.hashing import sha256_json
 
 ROLES = ("train", "validation", "test")
 
@@ -275,16 +275,14 @@ def validate_partition_policy(
 
 def save_manifest(manifest: Mapping[str, Any], path: str | Path) -> None:
     payload = dict(manifest)
-    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
-    payload["sha256"] = hashlib.sha256(canonical.encode()).hexdigest()
+    payload["sha256"] = sha256_json(payload, compact=True)
     Path(path).write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n")
 
 
 def load_manifest(path: str | Path, records: Iterable[Recording] | None = None) -> dict[str, Any]:
     payload = json.loads(Path(path).read_text())
     digest = payload.pop("sha256", None)
-    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
-    actual = hashlib.sha256(canonical.encode()).hexdigest()
+    actual = sha256_json(payload, compact=True)
     if not digest or digest != actual:
         raise ValueError(f"partition manifest hash mismatch: expected {digest}, got {actual}")
     if payload.get("schema") != "beatlab.partition.v1":

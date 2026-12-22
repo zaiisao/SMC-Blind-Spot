@@ -16,7 +16,6 @@ from typing import Any
 
 from beatlab.adapters.base import RunContext
 from beatlab.datasets.registry import annotation_digest, validate_annotation
-from beatlab.partitions.engine import validate_partition_policy
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 CASM_ROOT = PROJECT_ROOT / "third-party/casm-beat-tracking"
@@ -104,15 +103,6 @@ class CASMBackboneAdapter:
         by_id = {record.recording_id: record for record in context.records}
         members = context.partition["recordings"]
         selected = [rid for role in ("train", "validation", "test") for rid in members[role]]
-        if len(selected) != len(set(selected)):
-            raise ValueError("partition contains duplicate recording IDs across roles")
-        registry_ids = [record.recording_id for record in context.records]
-        if len(registry_ids) != len(set(registry_ids)):
-            raise ValueError("registry contains duplicate recording IDs")
-        missing = sorted(set(selected) - set(by_id))
-        if missing:
-            raise ValueError(f"partition references unknown recording IDs: {missing[:10]}")
-        validate_partition_policy(context.partition, by_id)
         augmentation = context.config.get("augmentation", {})
         unknown_augmentations = sorted(
             set(augmentation) - {"pitch", "tempo", "mask", "probability"}

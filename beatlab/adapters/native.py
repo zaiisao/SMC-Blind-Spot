@@ -7,7 +7,6 @@ test-dataset setting, and an opt-out from the post-fit test call.
 
 from __future__ import annotations
 
-import hashlib
 import io
 import json
 import os
@@ -28,8 +27,7 @@ from beatlab.datasets.registry import (
     annotation_text,
     validate_annotation,
 )
-from beatlab.hashing import sha256_file
-from beatlab.partitions.engine import validate_partition_policy
+from beatlab.hashing import sha256_file, sha256_json
 
 PATCH_VERSION = "beatlab-native-paths-membership-verified-resume-v3"
 MODEL_SOURCES = {
@@ -295,9 +293,7 @@ class NativeBeatTrackingAdapter:
             },
             "initialization_checkpoints": checkpoint_identity,
         }
-        return hashlib.sha256(
-            json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
-        ).hexdigest()
+        return sha256_json(payload, compact=True, allow_nan=False)
 
     def prepare_data(self, context: RunContext) -> Path:
         records = context.records
@@ -306,12 +302,6 @@ class NativeBeatTrackingAdapter:
         by_id = {r.recording_id: r for r in records}
         members = context.partition["recordings"]
         all_ids = [rid for role in ("train", "validation", "test") for rid in members[role]]
-        missing = sorted(set(all_ids) - set(by_id))
-        if missing:
-            raise ValueError(
-                f"partition contains recording IDs missing from registry: {missing[:10]}"
-            )
-        validate_partition_policy(context.partition, by_id)
         for recording_id in all_ids:
             validate_annotation(by_id[recording_id])
         for rid in all_ids:

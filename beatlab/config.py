@@ -168,18 +168,6 @@ def resolve_model_entry(
     return _resolve_model_paths(model, project_root)
 
 
-def load_model_config(
-    path: str | Path,
-    *,
-    overrides: Mapping[str, Any] | None = None,
-    project_root: Path = PROJECT_ROOT,
-) -> dict[str, Any]:
-    """Load one authoritative model definition and resolve its configured paths."""
-    return resolve_model_entry(
-        {"model_config": str(path), "overrides": dict(overrides or {})}, project_root
-    )
-
-
 def load_environment_config(path: str | Path, project_root: Path = PROJECT_ROOT) -> dict[str, str]:
     """Return the configured interpreter for each model."""
     return _resolve_environment_config(path, project_root)

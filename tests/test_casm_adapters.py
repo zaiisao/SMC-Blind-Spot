@@ -143,27 +143,6 @@ class CASMAdapterTests(unittest.TestCase):
         self.assertIn("mask_db = padding * db_mask", trainer_source)
         self.assertIn("[position or 0 for position in beat_positions]", trainer_source)
 
-    def test_partition_policy_rejects_declared_exclusions(self):
-        bad = type(
-            "Record",
-            (),
-            {
-                "recording_id": "smc/secret",
-                "dataset_id": "smc",
-                "identity": "secret",
-                "feature_path": str(self.archive),
-                "annotation_path": str(self.annotation),
-                "beat_times": (0.1,),
-                "beat_positions": None,
-                "downbeat_available": False,
-            },
-        )()
-        ctx = self.context()
-        ctx.records.append(bad)
-        ctx.partition["recordings"]["train"].append("smc/secret")
-        with self.assertRaisesRegex(ValueError, "declared dataset exclusions"):
-            MSCNNCASMAdapter().prepare_data(ctx)
-
     def test_model_specific_inference_command_keeps_decoder_separate(self):
         ctx = self.context()
         checkpoint = self.root / "weights.pt"

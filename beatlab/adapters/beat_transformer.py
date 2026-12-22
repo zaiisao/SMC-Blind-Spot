@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import io
 import json
 import os
@@ -16,17 +15,11 @@ from pathlib import Path
 from beatlab.adapters.base import RunContext
 from beatlab.datasets.registry import annotation_digest, validate_annotation
 from beatlab.features.beat_transformer import safe_id
-from beatlab.partitions.engine import validate_partition_policy
+from beatlab.hashing import sha256_json
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 REPOSITORY = PROJECT_ROOT / "third-party/Beat-Transformer"
 PATCH_VERSION = "beatlab-upstream-loop-explicit-mmap-membership-seeded-v6"
-
-
-def _overlay_sources() -> dict[str, str]:
-    return {
-        "beatlab_data.py": _DATA_MODULE,
-    }
 
 
 def _resume_signature(context: RunContext, revision: str) -> str:
@@ -54,8 +47,7 @@ def _resume_signature(context: RunContext, revision: str) -> str:
             if recording_id in records
         },
     }
-    serialized = json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False)
-    return hashlib.sha256(serialized.encode()).hexdigest()
+    return sha256_json(payload, compact=True, allow_nan=False)
 
 
 class BeatTransformerAdapter:
@@ -136,11 +128,6 @@ print(np.__version__, torch.__version__, librosa.__version__, madmom.__version__
             raise ValueError("Beat Transformer requires registry records")
         by_id = {record.recording_id: record for record in context.records}
         members = context.partition["recordings"]
-        ids = [rid for role in ("train", "validation", "test") for rid in members[role]]
-        missing = sorted(set(ids) - set(by_id))
-        if missing:
-            raise ValueError(f"partition references unknown recording IDs: {missing[:10]}")
-        validate_partition_policy(context.partition, by_id)
         features = context.config.get("feature_cache")
         if not features:
             raise ValueError(
@@ -309,8 +296,7 @@ print(np.__version__, torch.__version__, librosa.__version__, madmom.__version__
         with tarfile.open(fileobj=io.BytesIO(archive), mode="r:") as tf:
             tf.extractall(overlay)
         # Keep the exact pinned model, optimizer, decoder and dataset target code.
-        for filename, source in _overlay_sources().items():
-            (overlay / "code" / filename).write_text(source)
+        (overlay / "code/beatlab_data.py").write_text(_DATA_MODULE)
         ds_path = overlay / "code/spectrogram_dataset.py"
         ds_source = ds_path.read_text()
         bad_tempo = "tempo[int(np.round(self.infer_tempo(annotation[:, 0])))] = 1"

@@ -600,6 +600,15 @@ class BeatLabTests(unittest.TestCase):
             )
         )
 
+    def test_manifest_rejects_membership_violating_declared_dataset_exclusion(self):
+        records = [record(self.root, "smc", "excluded")]
+        manifest = create_partition(records, train=["smc/excluded"], validation=[], test=[])
+        manifest["policy"]["exclude_datasets"] = ["smc"]
+        path = self.root / "excluded-partition.json"
+        save_manifest(manifest, path)
+        with self.assertRaisesRegex(ValueError, "violates its declared dataset exclusions"):
+            load_manifest(path, records)
+
     def test_group_aware_partition_requires_group_metadata(self):
         records = [record(self.root, "d", "one"), record(self.root, "d", "two")]
         with self.assertRaisesRegex(ValueError, "requires group metadata"):

@@ -93,11 +93,6 @@ class BeatTransformerAdapterTests(unittest.TestCase):
             )
             ctx.output_dir.mkdir()
             self.assertTrue(BeatTransformerAdapter().prepare_data(ctx).is_dir())
-            ctx.output_dir = root / "excluded"
-            ctx.output_dir.mkdir()
-            ctx.partition["policy"] = {"exclude_datasets": ["smc"]}
-            with self.assertRaisesRegex(ValueError, "declared dataset exclusions"):
-                BeatTransformerAdapter().prepare_data(ctx)
 
     def test_native_npz_is_converted_once_to_shared_recording_cache(self):
         with tempfile.TemporaryDirectory() as tmp:

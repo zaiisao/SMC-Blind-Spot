@@ -14,7 +14,7 @@ from beatlab.adapters.beat_transformer import BeatTransformerAdapter
 from beatlab.adapters.casm_models import CASMBackboneAdapter
 from beatlab.adapters.native import NativeBeatTrackingAdapter
 from beatlab.datasets.registry import Recording, read_registry
-from beatlab.hashing import sha256_bytes, sha256_file
+from beatlab.hashing import sha256_bytes, sha256_file, sha256_json
 from beatlab.partitions.engine import load_manifest
 from beatlab.scheduler.runner import run_plan
 
@@ -95,9 +95,7 @@ def expand(
             "upstream_revision": upstream_revisions.get(model["name"], "unknown"),
             "checkpoint_inputs": checkpoint_manifest,
         }
-        digest = sha256_bytes(json.dumps(resolved, sort_keys=True, separators=(",", ":")).encode())[
-            :12
-        ]
+        digest = sha256_json(resolved, compact=True)[:12]
         runs.append({"run_id": f"{model['name']}-{partition['name']}-s{seed}-{digest}", **resolved})
     return runs
 
@@ -133,7 +131,7 @@ def prepare_run(
         for role in ("train", "validation", "test")
         for rid in run["manifest"]["recordings"][role]
     ]
-    by_id = {r.recording_id: r for r in records}
+    by_id = {record.recording_id: record for record in records}
     init = config.get("initialization", "scratch")
     provenance = {
         "schema": "beatlab.run-provenance.v1",

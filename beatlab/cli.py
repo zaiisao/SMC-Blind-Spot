@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Sequence
 
 from beatlab.config import (
+    MODEL_NAMES,
     PROJECT_ROOT,
     load_environment_assets,
     load_partition_config,
@@ -88,14 +89,7 @@ def build_parser() -> argparse.ArgumentParser:
     infer = commands.add_parser("infer", help="run one checkpoint over a partition role")
     infer.add_argument(
         "model",
-        choices=(
-            "beat_this",
-            "explore_this",
-            "alignbeat",
-            "beat_transformer",
-            "mscnn_casm",
-            "tcn_casm",
-        ),
+        choices=sorted(MODEL_NAMES),
     )
     infer.add_argument("--config", required=True, help="model config or inline swarm config")
     infer.add_argument("--checkpoint", required=True, help="explicit trained checkpoint path")

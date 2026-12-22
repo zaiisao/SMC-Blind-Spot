@@ -16,3 +16,12 @@ def sha256_file(path: str | Path) -> str:
         for block in iter(lambda: stream.read(1024 * 1024), b""):
             digest.update(block)
     return digest.hexdigest()
+
+
+def sha256_json(value: object, *, compact: bool = False, allow_nan: bool = True) -> str:
+    import json
+
+    options = {"sort_keys": True, "allow_nan": allow_nan}
+    if compact:
+        options["separators"] = (",", ":")
+    return sha256_bytes(json.dumps(value, **options).encode())

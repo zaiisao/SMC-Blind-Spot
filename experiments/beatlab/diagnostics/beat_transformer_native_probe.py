@@ -12,7 +12,7 @@ import numpy as np
 import torch
 from torch import nn
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 sys.path[:0] = [str(ROOT / "third-party/Beat-Transformer/code")]
 from DilatedTransformer import Demixed_DilatedTransformerModel  # noqa: E402 - repository-relative import path is configured above.
 from optimizer import Lookahead  # noqa: E402 - repository-relative import path is configured above.
