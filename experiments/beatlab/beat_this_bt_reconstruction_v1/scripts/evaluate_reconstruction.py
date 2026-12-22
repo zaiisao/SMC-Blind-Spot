@@ -11,7 +11,7 @@ from pathlib import Path
 
 import numpy as np
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT / "scripts/paper"))
 import madmom  # noqa: E402 - repository-relative import path is configured above.
 from madmom.features.downbeats import DBNDownBeatTrackingProcessor  # noqa: E402 - repository-relative import path is configured above.

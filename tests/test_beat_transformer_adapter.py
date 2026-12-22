@@ -115,6 +115,7 @@ class BeatTransformerAdapterTests(unittest.TestCase):
             )
             ctx.output_dir.mkdir()
             data_dir = BeatTransformerAdapter().prepare_data(ctx)
+            self.assertEqual({path.name for path in data_dir.iterdir()}, {"recordings.json"})
             path = root / "cache/fixture__one/demixed.npy"
             self.assertTrue(path.is_file())
             row = json.loads((data_dir / "recordings.json").read_text())[rec.recording_id]

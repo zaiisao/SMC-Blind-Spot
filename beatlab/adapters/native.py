@@ -390,9 +390,6 @@ class NativeBeatTrackingAdapter:
                         for variant in self._native_feature_variants(hyper):
                             (dest_rec / variant).symlink_to((feature_source / variant).resolve())
                 (dataset_ann / "single.split").write_text("".join(split_lines))
-            (staging / "beatlab_partition.json").write_text(
-                json.dumps(context.partition, sort_keys=True, indent=2) + "\n"
-            )
             if out.exists():
                 shutil.rmtree(out)
             staging.replace(out)

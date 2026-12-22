@@ -8,7 +8,7 @@ Use the existing `analyze-smc` research environment, which includes PyTorch, tor
 
 ```sh
 /home/sogang/mnt/db_2/anaconda3/envs/analyze-smc/bin/python \
-  scripts/beatlab/run_reconstruction_experiment.py \
+  experiments/beatlab/beat_this_bt_reconstruction_v1/scripts/run_reconstruction_experiment.py \
   --output-dir /disk1/jaehoon/beatlab_experiments/beat_this_bt_reconstruction_v3 \
   --device cuda:2 --execute
 ```

@@ -22,6 +22,7 @@ from beatlab.datasets.registry import Recording, read_registry
 from beatlab.hashing import sha256_file
 from beatlab.partitions.engine import load_manifest
 from beatlab.predictions import write_predictions
+from beatlab.scheduler.runner import run_plan
 from beatlab.scheduler.swarm import ADAPTERS
 
 
@@ -222,13 +223,13 @@ def run_inference(
             continue
         try:
             command = adapter.inference_command(context, str(input_path), recording_id)
-            import os
-
-            environment = dict(os.environ)
-            environment.update(execution_environment)
-            environment["CUDA_VISIBLE_DEVICES"] = str(gpu)
-            environment["PYTHONUNBUFFERED"] = "1"
-            subprocess.run(command, cwd=PROJECT_ROOT, env=environment, check=True)
+            return_code = run_plan(
+                {"command": command, "environment": execution_environment},
+                PROJECT_ROOT,
+                gpu=str(gpu),
+            )
+            if return_code:
+                raise subprocess.CalledProcessError(return_code, command)
             artifact = output_dir / (
                 "prediction.json"
                 if model_name in {"beat_this", "explore_this", "alignbeat"}

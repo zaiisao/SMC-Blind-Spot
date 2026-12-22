@@ -21,8 +21,8 @@ import soxr
 import torch
 
 HERE = Path(__file__).resolve().parent
-ROOT = HERE.parents[1]
-sys.path.insert(0, str(HERE))
+ROOT = HERE.parents[3]
+sys.path.insert(0, str(ROOT / "scripts/beatlab"))
 from beat_transformer_infer import materialize_44100, run  # noqa: E402 - repository-relative import path is configured above.
 from reconstruct_beat_this import reconstruct, roundtrip_error  # noqa: E402 - repository-relative import path is configured above.
 

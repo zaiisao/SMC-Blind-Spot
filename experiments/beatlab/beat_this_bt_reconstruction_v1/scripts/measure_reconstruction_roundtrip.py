@@ -5,10 +5,14 @@ import argparse
 import csv
 import hashlib
 import json
+import sys
 from pathlib import Path
 
 import numpy as np
-from reconstruct_beat_this import reconstruct, roundtrip_error
+
+ROOT = Path(__file__).resolve().parents[4]
+sys.path.insert(0, str(ROOT / "scripts/beatlab"))
+from reconstruct_beat_this import reconstruct, roundtrip_error  # noqa: E402
 
 
 def main():

@@ -150,7 +150,6 @@ print(np.__version__, torch.__version__, librosa.__version__, madmom.__version__
         out = context.output_dir / "native_data"
         staging = Path(tempfile.mkdtemp(prefix=".bt-data-", dir=context.output_dir))
         try:
-            membership = {"train": [], "validation": [], "test": []}
             entries = {}
             for role in ("test", "validation", "train"):
                 for rid in members[role]:
@@ -273,22 +272,7 @@ print(np.__version__, torch.__version__, librosa.__version__, madmom.__version__
                         "role": role,
                         "downbeat_available": bool(record.downbeat_available),
                     }
-                    membership[role].append(rid)
             (staging / "recordings.json").write_text(json.dumps(entries, sort_keys=True) + "\n")
-            (staging / "membership.json").write_text(
-                json.dumps(
-                    {"recordings": membership, "slot_roles": ["test", "validation", "train"]},
-                    sort_keys=True,
-                    indent=2,
-                )
-                + "\n"
-            )
-            (staging / "registry.json").write_text(
-                json.dumps({rid: by_id[rid].to_dict() for rid in ids}, sort_keys=True) + "\n"
-            )
-            (staging / "partition.json").write_text(
-                json.dumps(context.partition, sort_keys=True, indent=2) + "\n"
-            )
             if out.exists():
                 shutil.rmtree(out)
             staging.replace(out)
