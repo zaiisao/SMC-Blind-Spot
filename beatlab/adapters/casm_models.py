@@ -16,7 +16,8 @@ from pathlib import Path
 from typing import Any
 
 from beatlab.adapters.base import RunContext
-from beatlab.datasets.registry import Recording
+from beatlab.datasets.registry import Recording, annotation_digest, validate_annotation
+from beatlab.partitions.engine import validate_partition_policy
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 CASM_ROOT = PROJECT_ROOT / "third-party/casm-beat-tracking"
@@ -37,16 +38,30 @@ class CASMBackboneAdapter:
         self.python = Path(python_executable or sys.executable).expanduser().resolve()
 
     def pinned_revision(self) -> str:
-        for ref in (":third-party/casm-beat-tracking", "HEAD:third-party/casm-beat-tracking"):
-            try:
-                return subprocess.check_output(
-                    ["git", "-C", str(PROJECT_ROOT), "rev-parse", ref], text=True
-                ).strip()
-            except subprocess.CalledProcessError:
-                continue
-        raise RuntimeError(
-            "CASM submodule gitlink has not been pinned in the parent index or commit"
+        revision = subprocess.check_output(
+            [
+                "git",
+                "-C",
+                str(PROJECT_ROOT),
+                "rev-parse",
+                "HEAD:third-party/casm-beat-tracking",
+            ],
+            text=True,
+        ).strip()
+        active_revision = subprocess.check_output(
+            ["git", "-C", str(CASM_ROOT), "rev-parse", "HEAD"], text=True
+        ).strip()
+        if active_revision != revision:
+            raise RuntimeError(
+                f"CASM source checkout does not match parent pin: expected {revision}, found {active_revision}"
+            )
+        status = subprocess.check_output(
+            ["git", "-C", str(CASM_ROOT), "status", "--porcelain", "--untracked-files=all"],
+            text=True,
         )
+        if status:
+            raise RuntimeError("CASM source checkout has unverified local changes")
+        return revision
 
     def environment_requirements(self) -> dict[str, str]:
         return {
@@ -99,6 +114,7 @@ class CASMBackboneAdapter:
         missing = sorted(set(selected) - set(by_id))
         if missing:
             raise ValueError(f"partition references unknown recording IDs: {missing[:10]}")
+        validate_partition_policy(context.partition, by_id)
         policy_exclusions = set(context.partition.get("policy", {}).get("exclude_datasets", []))
         leaks = sorted(rid for rid in selected if by_id[rid].dataset_id in policy_exclusions)
         if leaks:
@@ -127,20 +143,14 @@ class CASMBackboneAdapter:
         archive_handles: dict[str, zipfile.ZipFile] = {}
         for rid in selected:
             rec = by_id[rid]
-            if not rec.annotation_path or not Path(rec.annotation_path).is_file():
-                raise FileNotFoundError(f"annotation unavailable for {rid}: {rec.annotation_path}")
+            validate_annotation(rec)
             beat_times = [float(value) for value in rec.beat_times]
             if any(not math.isfinite(value) or value < 0 for value in beat_times) or any(
                 a > b for a, b in zip(beat_times, beat_times[1:])
             ):
                 raise ValueError(f"invalid or unsorted beat annotation times for {rid}")
             beat_positions = list(rec.beat_positions) if rec.beat_positions is not None else None
-            downbeat_available = bool(
-                rec.downbeat_available
-                and beat_positions is not None
-                and len(beat_positions) == len(beat_times)
-                and all(int(value) >= 1 for value in beat_positions)
-            )
+            downbeat_available = rec.downbeat_available
             feat = Path(rec.feature_path).expanduser().resolve() if rec.feature_path else None
             if feat is None or not feat.is_file():
                 raise FileNotFoundError(
@@ -242,9 +252,10 @@ class CASMBackboneAdapter:
                     role for role in ("train", "validation", "test") if rid in members[role]
                 ),
                 "features": source,
-                "annotation_path": str(Path(rec.annotation_path).resolve()),
+                "annotation_sha256": getattr(rec, "annotation_sha256", None)
+                or annotation_digest(rec),
                 "beat_times": beat_times,
-                "beat_positions": beat_positions if downbeat_available else None,
+                "beat_positions": beat_positions,
                 "downbeat_available": downbeat_available,
             }
         payload = {

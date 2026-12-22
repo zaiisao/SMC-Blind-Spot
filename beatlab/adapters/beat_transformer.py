@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import os
@@ -13,6 +14,7 @@ import tempfile
 from pathlib import Path
 
 from beatlab.adapters.base import RunContext
+from beatlab.datasets.registry import annotation_digest, validate_annotation
 from beatlab.features.beat_transformer import safe_id
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -24,6 +26,32 @@ def _overlay_sources() -> dict[str, str]:
     return {
         "beatlab_data.py": _DATA_MODULE,
     }
+
+
+def _resume_signature(context: RunContext, revision: str) -> str:
+    records = {record.recording_id: record for record in context.records or []}
+    recording_ids = [
+        recording_id
+        for role in ("train", "validation", "test")
+        for recording_id in context.partition.get("recordings", {}).get(role, ())
+    ]
+    configuration = {
+        key: value
+        for key, value in context.config.items()
+        if key not in {"resume_checkpoint", "python_executable", "compatibility_overlay"}
+    }
+    payload = {
+        "source_revision": revision,
+        "configuration": configuration,
+        "partition": context.partition,
+        "annotations": {
+            recording_id: annotation_digest(records[recording_id])
+            for recording_id in recording_ids
+            if recording_id in records
+        },
+    }
+    serialized = json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return hashlib.sha256(serialized.encode()).hexdigest()
 
 
 class BeatTransformerAdapter:
@@ -102,6 +130,9 @@ print(np.__version__, torch.__version__, librosa.__version__, madmom.__version__
             raise ValueError(
                 f"partition violates its declared excluded-dataset policy: {policy_violations[:10]}"
             )
+        from beatlab.partitions.engine import validate_partition_policy
+
+        validate_partition_policy(context.partition, by_id)
         features = context.config.get("feature_cache")
         if not features:
             raise ValueError(
@@ -116,6 +147,7 @@ print(np.__version__, torch.__version__, librosa.__version__, madmom.__version__
             for role in ("test", "validation", "train"):
                 for rid in members[role]:
                     record = by_id[rid]
+                    validate_annotation(record)
                     cache = cache_root / safe_id(rid) / "demixed.npy"
                     metadata = cache.with_suffix(".json")
                     if not cache.is_file() or not metadata.is_file():
@@ -220,11 +252,7 @@ print(np.__version__, torch.__version__, librosa.__version__, madmom.__version__
                                 f"Beat Transformer feature-cache checksum mismatch for {rid}: {cache}"
                             )
                     bt = np.asarray(record.beat_times, dtype=np.float32)
-                    if (
-                        record.downbeat_available
-                        and record.beat_positions
-                        and len(record.beat_positions) == len(bt)
-                    ):
+                    if record.beat_positions is not None:
                         ann = np.column_stack(
                             (bt, np.asarray(record.beat_positions, dtype=np.float32))
                         )
@@ -265,11 +293,13 @@ print(np.__version__, torch.__version__, librosa.__version__, madmom.__version__
         revision = self.pinned_revision()
         overlay = context.output_dir / "native_overlay"
         marker = overlay / "beatlab-overlay.json"
+        signature = _resume_signature(context, revision)
         expected = {
             "revision": revision,
             "patch_version": PATCH_VERSION,
             "config": context.config,
             "data_manifest": str(context.output_dir / "native_data/recordings.json"),
+            "resume_signature": signature,
         }
         if (
             marker.exists()
@@ -324,7 +354,7 @@ print(np.__version__, torch.__version__, librosa.__version__, madmom.__version__
             )
         )
         native_train = overlay / "code/train.py"
-        native_train.write_text(_patch_upstream_train(native_train.read_text(), context))
+        native_train.write_text(_patch_upstream_train(native_train.read_text(), context, signature))
         (overlay / "code/sitecustomize.py").write_text(_COMPAT_MODULE)
         (overlay / "sitecustomize.py").write_text(_COMPAT_MODULE)
         shutil.copy2(
@@ -469,7 +499,9 @@ def build_loaders(
 """
 
 
-def _patch_upstream_train(source: str, context: RunContext) -> str:
+def _patch_upstream_train(
+    source: str, context: RunContext, resume_signature: str = "unverified"
+) -> str:
     """Patch only upstream train.py's config/data/checkpoint boundaries."""
 
     replacements = {
@@ -494,6 +526,7 @@ def _patch_upstream_train(source: str, context: RunContext) -> str:
         "output": str(context.output_dir / "checkpoints"),
         "manifest": str(context.output_dir / "native_data/recordings.json"),
         "resume_checkpoint": context.config.get("resume_checkpoint"),
+        "resume_signature": resume_signature,
     }
     inject = f"""\n# BeatLab run boundary: upstream train/evaluate functions and losses are retained.
 import json as _beatlab_json, random
@@ -530,9 +563,11 @@ DATASET_PATH = os.path.join(os.path.dirname(_beatlab_cfg["manifest"]), "native_d
     loop = "for epoch in range(N_EPOCH):"
     resume = """_beatlab_latest = os.path.join(MODEL_PATH, "latest.pt")
 _beatlab_start = 0
-_beatlab_resume = _beatlab_cfg.get("resume_checkpoint") or _beatlab_latest
-if os.path.isfile(_beatlab_resume):
+_beatlab_resume = _beatlab_cfg.get("resume_checkpoint")
+if _beatlab_resume:
     _beatlab_state = torch.load(_beatlab_resume, map_location=DEVICE, weights_only=False)
+    if _beatlab_state.get("beatlab_signature") != _beatlab_cfg["resume_signature"]:
+        raise ValueError("resume checkpoint is incompatible with this source, configuration, or dataset")
     model.load_state_dict(_beatlab_state["state_dict"])
     optimizer.load_state_dict(_beatlab_state["optimizer"])
     scheduler.load_state_dict(_beatlab_state["scheduler"])
@@ -558,6 +593,7 @@ if os.path.isfile(_beatlab_resume):
     source = source.replace(save_start, "_beatlab_state = { 'epoch': epoch,")
     extra_save = """}
     _beatlab_state.update({
+        'beatlab_signature': _beatlab_cfg["resume_signature"],
         'torch_rng': torch.get_rng_state(),
         'cuda_rng': [state.cpu() for state in torch.cuda.get_rng_state_all()],
         'numpy_rng': np.random.get_state(),

@@ -22,9 +22,15 @@ from pathlib import Path
 from typing import Any
 
 from beatlab.adapters.base import RunContext
-from beatlab.datasets.registry import Recording
+from beatlab.datasets.registry import (
+    Recording,
+    annotation_digest,
+    annotation_text,
+    validate_annotation,
+)
+from beatlab.partitions.engine import validate_partition_policy
 
-PATCH_VERSION = "beatlab-native-paths-membership-no-test-safe-resume-v2"
+PATCH_VERSION = "beatlab-native-paths-membership-verified-resume-v3"
 MODEL_SOURCES = {
     "beat_this": ("third-party/beat_this", "beat_this", "beat_this"),
     "explore_this": ("third-party/explore_this", "explore_this", "explore_this"),
@@ -76,7 +82,7 @@ def _sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
-def _patched_train_script(source: str) -> str:
+def _patched_train_script(source: str, resume_signature: str = "unverified") -> str:
     replacements = [
         (
             'data_dir = Path(__file__).parent.parent.relative_to(Path.cwd()) / "data"',
@@ -97,7 +103,17 @@ def _patched_train_script(source: str) -> str:
             "        # Keep Lightning's weights-only loader while permitting the\n"
             "        # pathlib.PosixPath value stored in BeatLab checkpoints.\n"
             "        torch.serialization.add_safe_globals([type(Path())])\n"
-            "    trainer.fit(pl_model, datamodule, ckpt_path=args.resume_checkpoint)",
+            "        resume_metadata = Path(str(args.resume_checkpoint) + '.beatlab.json')\n"
+            "        if not resume_metadata.is_file() or __import__('json').loads(resume_metadata.read_text()) != "
+            f"{resume_signature!r}:\n"
+            "            raise ValueError('resume checkpoint is incompatible with this source, configuration, or dataset')\n"
+            "    checkpoint_state = {str(path): (path.stat().st_size, path.stat().st_mtime_ns) "
+            "for path in Path(checkpoint_dir).glob('*.ckpt')}\n"
+            "    trainer.fit(pl_model, datamodule, ckpt_path=args.resume_checkpoint)\n"
+            "    for checkpoint in Path(checkpoint_dir).glob('*.ckpt'):\n"
+            "        if checkpoint_state.get(str(checkpoint)) != (checkpoint.stat().st_size, checkpoint.stat().st_mtime_ns):\n"
+            "            Path(str(checkpoint) + '.beatlab.json').write_text("
+            f"__import__('json').dumps({resume_signature!r}) + '\\n')",
         ),
         (
             '    parser.add_argument("--name", type=str, default="")',
@@ -220,9 +236,15 @@ class NativeBeatTrackingAdapter:
 
     def _runtime_overlay(self, context: RunContext) -> tuple[Path, str]:
         revision = self.pinned_revision()
+        signature = self._resume_signature(context, revision)
         overlay = context.output_dir / "native_overlay"
         marker = overlay / "beatlab-overlay.json"
-        expected = {"model": self.name, "revision": revision, "patch_version": PATCH_VERSION}
+        expected = {
+            "model": self.name,
+            "revision": revision,
+            "patch_version": PATCH_VERSION,
+            "resume_signature": signature,
+        }
         if marker.exists() and json.loads(marker.read_text()) == expected:
             return overlay, revision
         if overlay.exists():
@@ -247,9 +269,53 @@ class NativeBeatTrackingAdapter:
         train_script = overlay / "launch_scripts/train.py"
         if not train_script.is_file():
             raise RuntimeError(f"pinned upstream {self.name} has no launch_scripts/train.py")
-        train_script.write_text(_patched_train_script(train_script.read_text()))
+        train_script.write_text(_patched_train_script(train_script.read_text(), signature))
         marker.write_text(json.dumps(expected, sort_keys=True, indent=2) + "\n")
         return overlay, revision
+
+    def _resume_signature(self, context: RunContext, revision: str) -> str:
+        records = {record.recording_id: record for record in context.records or []}
+        selected_ids = [
+            recording_id
+            for role in ("train", "validation", "test")
+            for recording_id in context.partition.get("recordings", {}).get(role, ())
+        ]
+        config = {
+            key: value
+            for key, value in context.config.items()
+            if key not in {"resume_checkpoint", "python_executable"}
+        }
+        checkpoint_paths = []
+        initialization = config.get("initialization")
+        if isinstance(initialization, dict) and initialization.get("checkpoint"):
+            checkpoint_paths.append(("initialization", initialization["checkpoint"]))
+        for key in ("base_model", "init_encoder_from", "init_all_from"):
+            value = config.get("hyperparameters", {}).get(key)
+            if value:
+                checkpoint_paths.append((key, value))
+        checkpoint_identity = []
+        for key, configured_path in checkpoint_paths:
+            path = Path(configured_path).expanduser().resolve()
+            if not path.is_file():
+                raise FileNotFoundError(f"initialization checkpoint missing: {path}")
+            checkpoint_identity.append(
+                {"key": key, "path": str(path), "sha256": _sha256_file(path)}
+            )
+        payload = {
+            "model": self.name,
+            "source_revision": revision,
+            "configuration": config,
+            "membership": context.partition.get("recordings", {}),
+            "annotations": {
+                recording_id: annotation_digest(records[recording_id])
+                for recording_id in selected_ids
+                if recording_id in records
+            },
+            "initialization_checkpoints": checkpoint_identity,
+        }
+        return hashlib.sha256(
+            json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+        ).hexdigest()
 
     def prepare_data(self, context: RunContext) -> Path:
         records = context.records
@@ -263,6 +329,9 @@ class NativeBeatTrackingAdapter:
             raise ValueError(
                 f"partition contains recording IDs missing from registry: {missing[:10]}"
             )
+        validate_partition_policy(context.partition, by_id)
+        for recording_id in all_ids:
+            validate_annotation(by_id[recording_id])
         for rid in all_ids:
             parts = rid.split("/", 1)
             if len(parts) != 2 or any(
@@ -274,12 +343,6 @@ class NativeBeatTrackingAdapter:
         selected = [by_id[rid] for role in ("train", "validation") for rid in members[role]]
         if not selected:
             raise ValueError("Beat This requires at least one train or validation recording")
-        for rid in members["test"]:
-            rec = by_id[rid]
-            if not rec.annotation_path or not Path(rec.annotation_path).is_file():
-                raise FileNotFoundError(
-                    f"test recording {rid} annotation_path missing from registry or filesystem: {rec.annotation_path}"
-                )
         hyper = context.config.get("hyperparameters", {})
         out = context.output_dir / "native_data"
         staging = Path(tempfile.mkdtemp(prefix=".native-data-", dir=context.output_dir))
@@ -306,15 +369,11 @@ class NativeBeatTrackingAdapter:
                 split_lines = []
                 archive_by_dataset = {}
                 for rec in sorted(dataset_records, key=lambda r: r.recording_id):
-                    if not rec.annotation_path or not Path(rec.annotation_path).is_file():
-                        raise FileNotFoundError(
-                            f"recording {rec.recording_id} annotation_path missing from registry or filesystem: {rec.annotation_path}"
-                        )
                     dataset_stem, stem = rec.recording_id.split("/", 1)
                     if dataset_stem != dataset:
                         raise ValueError(f"recording ID dataset mismatch: {rec.recording_id}")
                     target_ann = dataset_ann / "annotations/beats" / f"{stem}.beats"
-                    target_ann.symlink_to(Path(rec.annotation_path).resolve())
+                    target_ann.write_text(annotation_text(rec))
                     native_role = "train" if role_by_id[rec.recording_id] == "train" else "val"
                     split_lines.append(f"{stem}\t{native_role}\n")
                     kind, feature_source = self._resolve_features(rec, hyper)
@@ -347,6 +406,22 @@ class NativeBeatTrackingAdapter:
     def training_command(self, context: RunContext) -> list[str]:
         self._active_python = context.config.get("python_executable")
         overlay, revision = self._runtime_overlay(context)
+        resume_checkpoint = context.config.get("resume_checkpoint")
+        initialization = context.config.get("initialization", "scratch")
+        if resume_checkpoint and initialization != "scratch":
+            raise ValueError(
+                "checkpoint resumption cannot be combined with pretrained initialization"
+            )
+        if resume_checkpoint:
+            resume_checkpoint = Path(resume_checkpoint).expanduser().resolve()
+            if not resume_checkpoint.is_file():
+                raise FileNotFoundError(f"resume checkpoint missing: {resume_checkpoint}")
+            signature = self._resume_signature(context, revision)
+            metadata = Path(str(resume_checkpoint) + ".beatlab.json")
+            if not metadata.is_file() or json.loads(metadata.read_text()) != signature:
+                raise ValueError(
+                    "resume checkpoint is incompatible with this source, configuration, or dataset"
+                )
         command = [
             str(self._python_executable()),
             str(overlay / "launch_scripts/train.py"),
@@ -362,6 +437,8 @@ class NativeBeatTrackingAdapter:
             "--seed",
             str(context.config.get("seed", 0)),
         ]
+        if resume_checkpoint:
+            command.extend(["--resume-checkpoint", str(resume_checkpoint)])
         hyper = dict(context.config.get("hyperparameters", {}))
         initialization = context.config.get("initialization", "scratch")
         if self.name == "alignbeat":
@@ -401,6 +478,7 @@ class NativeBeatTrackingAdapter:
             "seed",
             "initialization",
             "python_executable",
+            "resume_checkpoint",
         }
         top_conflicts = sorted(PARTITION_CONTROL_OVERRIDES & unexpected_top)
         if top_conflicts:

@@ -1,8 +1,10 @@
+import hashlib
 import json
 import subprocess
 import tempfile
 import unittest
 import zipfile
+from dataclasses import replace
 from pathlib import Path
 
 from beatlab.adapters.base import RunContext
@@ -12,7 +14,13 @@ from beatlab.adapters.native import (
     ExploreThisAdapter,
     _patched_train_script,
 )
-from beatlab.datasets.registry import BeatThisImporter, Recording, read_registry, write_registry
+from beatlab.datasets.registry import (
+    BeatThisImporter,
+    Recording,
+    read_registry,
+    validate_annotation,
+    write_registry,
+)
 from beatlab.partitions.engine import create_partition, load_manifest, save_manifest
 from beatlab.scheduler.swarm import expand, prepare_swarm
 
@@ -25,6 +33,7 @@ def record(root, dataset, stem, *, downbeats=False, group=None, feature=True):
     if feat:
         feat.parent.mkdir(parents=True, exist_ok=True)
         feat.write_bytes(b"fixture")
+    annotation_contents = ann.read_text()
     return Recording(
         recording_id=f"{dataset}/{stem}",
         dataset_id=dataset,
@@ -40,6 +49,8 @@ def record(root, dataset, stem, *, downbeats=False, group=None, feature=True):
         identity=stem,
         annotation_path=str(ann),
         grouping={"group": group} if group else {},
+        annotation_text=annotation_contents,
+        annotation_sha256=hashlib.sha256(annotation_contents.encode()).hexdigest(),
     )
 
 
@@ -63,8 +74,27 @@ class BeatLabTests(unittest.TestCase):
             feature_root / "set.npz", "w", compression=zipfile.ZIP_STORED
         ) as archive:
             archive.writestr("song/track.npy", b"feature")
+        annotation_repo = self.root / "ann"
+        subprocess.run(["git", "-C", str(annotation_repo), "init"], check=True, capture_output=True)
+        subprocess.run(
+            ["git", "-C", str(annotation_repo), "config", "user.email", "test@example.invalid"],
+            check=True,
+        )
+        subprocess.run(
+            ["git", "-C", str(annotation_repo), "config", "user.name", "BeatLab Test"],
+            check=True,
+        )
+        subprocess.run(["git", "-C", str(annotation_repo), "add", "set"], check=True)
+        subprocess.run(
+            ["git", "-C", str(annotation_repo), "commit", "-m", "fixture"],
+            check=True,
+            capture_output=True,
+        )
+        revision = subprocess.check_output(
+            ["git", "-C", str(annotation_repo), "rev-parse", "HEAD"], text=True
+        ).strip()
         records = BeatThisImporter(
-            self.root / "ann", "ann-r1", feature_root=feature_root
+            annotation_repo, revision, feature_root=feature_root
         ).import_all()
         self.assertEqual(records[0].beat_times, (0.123456789,))
         self.assertIsNone(records[0].downbeat_times)
@@ -72,6 +102,41 @@ class BeatLabTests(unittest.TestCase):
         self.assertEqual(records[0].original_fold, 3)
         self.assertEqual(Path(records[0].annotation_path), ann / "annotations/beats/song.beats")
         self.assertEqual(Path(records[0].feature_path), feature_root / "set.npz")
+        self.assertEqual(records[0].annotation_text, "0.123456789\n")
+        self.assertEqual(records[0].annotation_issues, ())
+
+    def test_unverified_revision_and_malformed_annotations_are_reported(self):
+        repo = self.root / "annotations"
+        annotation = repo / "dataset/annotations/beats/song.beats"
+        annotation.parent.mkdir(parents=True)
+        (repo / "dataset/info.json").write_text('{"has_downbeats": true}')
+        annotation.write_text("0.5 1\n0.4\n0.9 3\n")
+        with self.assertRaisesRegex(ValueError, "cannot verify annotation source revision"):
+            BeatThisImporter(repo, "missing-revision").import_all()
+        subprocess.run(["git", "-C", str(repo), "init"], check=True, capture_output=True)
+        subprocess.run(
+            ["git", "-C", str(repo), "config", "user.email", "test@example.invalid"], check=True
+        )
+        subprocess.run(["git", "-C", str(repo), "config", "user.name", "BeatLab Test"], check=True)
+        subprocess.run(["git", "-C", str(repo), "add", "dataset"], check=True)
+        subprocess.run(
+            ["git", "-C", str(repo), "commit", "-m", "fixture"], check=True, capture_output=True
+        )
+        revision = subprocess.check_output(
+            ["git", "-C", str(repo), "rev-parse", "HEAD"], text=True
+        ).strip()
+        records = BeatThisImporter(repo, revision).import_all()
+        self.assertEqual(records[0].beat_positions, (1, None, 3))
+        self.assertFalse(records[0].downbeat_available)
+        self.assertIn("timestamps are not strictly increasing", records[0].annotation_issues)
+        self.assertTrue(
+            any("missing beat position label" in issue for issue in records[0].annotation_issues)
+        )
+        with self.assertRaisesRegex(ValueError, "invalid canonical annotation"):
+            validate_annotation(records[0])
+        annotation.write_text("0.5 1\n0.4 2\n0.9 3\n")
+        with self.assertRaisesRegex(ValueError, "tracked changes"):
+            BeatThisImporter(repo, revision).import_all()
 
     def test_pinned_import_ignores_untracked_annotation_directories(self):
         repo = self.root / "annotation-repo"
@@ -103,6 +168,35 @@ class BeatLabTests(unittest.TestCase):
         path.write_text(path.read_text() + path.read_text())
         with self.assertRaisesRegex(ValueError, "duplicate recording IDs"):
             read_registry(path)
+
+    def test_partial_downbeat_labels_are_preserved_without_becoming_targets(self):
+        rec = record(self.root, "partial", "song", downbeats=True)
+        contents = "0.123456789 1\n0.5\n"
+        partial = replace(
+            rec,
+            beat_positions=(1, None),
+            downbeat_times=None,
+            downbeat_available=False,
+            annotation_text=contents,
+            annotation_sha256=hashlib.sha256(contents.encode()).hexdigest(),
+            annotation_issues=(
+                "line 2: missing beat position label",
+                "dataset declares downbeats but beat positions are incomplete",
+            ),
+        )
+        validate_annotation(partial)
+        registry_path = self.root / "partial.jsonl"
+        write_registry([partial], registry_path)
+        loaded = read_registry(registry_path)[0]
+        self.assertEqual(loaded.beat_positions, (1, None))
+        self.assertFalse(loaded.downbeat_available)
+        self.assertEqual(loaded.annotation_text, contents)
+
+    def test_registry_text_and_parsed_annotation_fields_cannot_diverge(self):
+        rec = record(self.root, "mismatch", "song")
+        mismatched = replace(rec, annotation_text="0.25\n0.5\n")
+        with self.assertRaisesRegex(ValueError, "do not match canonical annotation text"):
+            validate_annotation(mismatched)
 
     def test_partition_exclusions_disjoint_group_and_hash(self):
         records = [
@@ -143,6 +237,162 @@ class BeatLabTests(unittest.TestCase):
                 records, train=["d/0"], validation=["d/1"], test=["d/2"], group_aware=True
             )
 
+    def test_partition_ratios_folds_and_dataset_policies(self):
+        records = [
+            record(self.root, dataset, str(index), group=f"{dataset}-{index}")
+            for dataset in ("ordinary", "smc", "gtzan")
+            for index in range(3)
+        ]
+        for ratios in (
+            {"train": float("nan"), "validation": 0.5, "test": 0.5},
+            {"train": -0.1, "validation": 0.6, "test": 0.5},
+        ):
+            with self.assertRaisesRegex(ValueError, "ratios"):
+                create_partition(records, ratios=ratios)
+        with self.assertRaisesRegex(ValueError, "zero-ratio test"):
+            create_partition(
+                records,
+                train=["ordinary/0"],
+                validation=[],
+                test=["ordinary/1"],
+                ratios={"train": 1.0, "validation": 0.0, "test": 0.0},
+            )
+
+        for index, rec in enumerate(records):
+            object.__setattr__(rec, "original_fold", index % 3)
+        fold_rules = {"train": [0], "validation": [1], "test": [2]}
+        first = create_partition(records, folds_by_role=fold_rules)
+        second = create_partition(records, folds_by_role=fold_rules)
+        self.assertEqual(first["recordings"], second["recordings"])
+        self.assertEqual(first["selection"]["folds_by_role"], fold_rules)
+        self.assertIsNone(first["selection"]["ratios"])
+        self.assertEqual(
+            first["recordings"],
+            {
+                "train": ["gtzan/0", "ordinary/0", "smc/0"],
+                "validation": ["gtzan/1", "ordinary/1", "smc/1"],
+                "test": ["gtzan/2", "ordinary/2", "smc/2"],
+            },
+        )
+
+        controlled = create_partition(
+            records,
+            exclude_datasets=["gtzan"],
+            exclude_datasets_by_role={"train": ["smc"], "validation": ["smc"]},
+            train=["ordinary/0"],
+            validation=["ordinary/1"],
+            test=["smc/0"],
+        )
+        self.assertEqual(controlled["policy"]["exclude_datasets"], ["gtzan"])
+        self.assertIn("smc/0", controlled["recordings"]["test"])
+        self.assertNotIn("smc/0", controlled["recordings"]["train"])
+
+        ratio_partition = create_partition(
+            records, ratios={"train": 0.5, "validation": 0.25, "test": 0.25}
+        )
+        self.assertEqual(
+            ratio_partition["selection"]["ratios"],
+            {"train": 0.5, "validation": 0.25, "test": 0.25},
+        )
+        self.assertEqual(
+            create_partition(records)["selection"]["ratios"],
+            {"train": 0.8, "validation": 0.1, "test": 0.1},
+        )
+
+    def test_checkpoint_content_changes_run_identity(self):
+        checkpoint = self.root / "initial.pt"
+        checkpoint.write_bytes(b"first weights")
+        config = {
+            "models": [
+                {
+                    "name": "beat_this",
+                    "initialization": {"kind": "base_model", "checkpoint": str(checkpoint)},
+                }
+            ],
+            "partitions": [{"name": "p"}],
+            "output_dir": "runs",
+        }
+        manifest = {
+            "p": {"sha256": "fixed", "recordings": {"train": [], "validation": [], "test": []}}
+        }
+        first = expand(config, manifest_contents=manifest)[0]
+        checkpoint.write_bytes(b"different weights")
+        second = expand(config, manifest_contents=manifest)[0]
+        self.assertNotEqual(first["run_id"], second["run_id"])
+        self.assertNotEqual(first["checkpoint_inputs"], second["checkpoint_inputs"])
+
+    def test_prepare_run_rejects_source_revision_change(self):
+        from unittest.mock import patch
+
+        manifest = {
+            "p": {"sha256": "fixed", "recordings": {"train": [], "validation": [], "test": []}}
+        }
+        config = {
+            "models": [{"name": "beat_this"}],
+            "partitions": [{"name": "p"}],
+            "output_dir": "runs",
+        }
+        run = expand(
+            config,
+            manifest_contents=manifest,
+            upstream_revisions={"beat_this": "expected"},
+        )[0]
+        with patch(
+            "beatlab.adapters.native.BeatThisAdapter.pinned_revision", return_value="actual"
+        ):
+            with self.assertRaisesRegex(ValueError, "source revision changed"):
+                from beatlab.scheduler.swarm import prepare_run
+
+                prepare_run(run, [], "registry", self.root)
+
+    def test_smc_blind_spot_policy_excludes_training_and_selection_only(self):
+        import yaml
+
+        config_path = Path(__file__).resolve().parents[1] / "configs/partitions/smc_blind_spot.yaml"
+        config = yaml.safe_load(config_path.read_text())
+        records = [
+            record(self.root, dataset, str(index), group=f"{dataset}-{index}")
+            for dataset in ("ordinary", "smc", "gtzan")
+            for index in range(4)
+        ]
+        partition = create_partition(records, **config)
+        for role in ("train", "validation"):
+            datasets = {record_id.split("/", 1)[0] for record_id in partition["recordings"][role]}
+            self.assertNotIn("smc", datasets)
+            self.assertNotIn("gtzan", datasets)
+        test_datasets = {
+            record_id.split("/", 1)[0] for record_id in partition["recordings"]["test"]
+        }
+        self.assertIn("smc", test_datasets)
+        self.assertNotIn("gtzan", test_datasets)
+
+    def test_existing_smc_partition_membership_is_preserved_with_policy_metadata(self):
+        manifest_path = (
+            Path(__file__).resolve().parents[1] / "configs/partitions/smc_blind_spot.json"
+        )
+        manifest = load_manifest(manifest_path)
+        self.assertEqual(
+            manifest["selection"]["selection_basis"],
+            "preserved existing membership; original generation rules unavailable",
+        )
+        self.assertEqual(manifest["policy"]["exclude_datasets"], ["gtzan"])
+        self.assertEqual(
+            manifest["policy"]["exclude_datasets_by_role"],
+            {"train": ["smc"], "validation": ["smc"]},
+        )
+        self.assertTrue(
+            all(
+                not recording_id.startswith(("smc/", "gtzan/"))
+                for role_ids in manifest["recordings"].values()
+                for recording_id in role_ids
+            )
+        )
+
+    def test_group_aware_partition_requires_group_metadata(self):
+        records = [record(self.root, "d", "one"), record(self.root, "d", "two")]
+        with self.assertRaisesRegex(ValueError, "requires group metadata"):
+            create_partition(records, group_aware=True)
+
     def test_native_layout_idempotence_and_partition_membership(self):
         records = [record(self.root, "ds", s) for s in ("tr", "va", "te")]
         manifest = {
@@ -170,6 +420,94 @@ class BeatLabTests(unittest.TestCase):
         self.assertEqual(
             len(list((native / "annotations/ds/annotations/beats").glob("*.beats"))), 2
         )
+
+    def test_all_six_integrations_materialize_registry_annotations(self):
+        import numpy as np
+
+        from beatlab.adapters.beat_transformer import BeatTransformerAdapter
+        from beatlab.adapters.casm_models import MSCNNCASMAdapter, TCNCASMAdapter
+        from beatlab.features.beat_transformer import atomic_save_feature
+
+        canonical_text = "0.125 1\n0.5 2\n0.875 3\n"
+        canonical_times = (0.125, 0.5, 0.875)
+        canonical_positions = (1, 2, 3)
+        records = []
+        for role in ("train", "validation", "test"):
+            rec = record(self.root, "fixture", role, downbeats=True)
+            Path(rec.feature_path).parent.mkdir(parents=True, exist_ok=True)
+            np.save(rec.feature_path, np.zeros((64, 128), dtype=np.float32))
+            Path(rec.annotation_path).write_text("9.0 4\n")
+            records.append(
+                replace(
+                    rec,
+                    beat_times=canonical_times,
+                    beat_positions=canonical_positions,
+                    downbeat_times=(0.125,),
+                    annotation_text=canonical_text,
+                    annotation_sha256=hashlib.sha256(canonical_text.encode()).hexdigest(),
+                )
+            )
+        partition = {
+            "recordings": {
+                "train": ["fixture/train"],
+                "validation": ["fixture/validation"],
+                "test": ["fixture/test"],
+            }
+        }
+        native_results = []
+        for adapter_type in (BeatThisAdapter, ExploreThisAdapter, AlignBeatAdapter):
+            output = self.root / adapter_type.__name__
+            output.mkdir()
+            context = RunContext(
+                adapter_type.__name__,
+                self.root,
+                output,
+                partition,
+                {"hyperparameters": {"pitch_augmentation": False, "tempo_augmentation": False}},
+                records,
+            )
+            native_results.append(adapter_type().prepare_data(context))
+        for native in native_results:
+            for stem in ("train", "validation"):
+                rows = np.loadtxt(native / f"annotations/fixture/annotations/beats/{stem}.beats")
+                np.testing.assert_allclose(rows[:, 0], canonical_times)
+                np.testing.assert_array_equal(rows[:, 1], canonical_positions)
+
+        casm_outputs = []
+        for adapter_type in (MSCNNCASMAdapter, TCNCASMAdapter):
+            output = self.root / adapter_type.__name__
+            output.mkdir()
+            context = RunContext(adapter_type.__name__, self.root, output, partition, {}, records)
+            casm_outputs.append(adapter_type().prepare_data(context))
+        for output in casm_outputs:
+            manifest = json.loads((output / "manifest.json").read_text())
+            for row in manifest["recordings"].values():
+                self.assertEqual(tuple(row["beat_times"]), canonical_times)
+                self.assertEqual(tuple(row["beat_positions"]), canonical_positions)
+
+        cache_root = self.root / "bt-cache"
+        for rec in records:
+            atomic_save_feature(
+                cache_root / f"{rec.recording_id.replace('/', '__')}/demixed.npy",
+                np.zeros((64, 5, 128), dtype=np.float32),
+                {"source": "fixture", "cache_identity": "fixture"},
+            )
+        output = self.root / "BeatTransformerAdapter"
+        output.mkdir()
+        context = RunContext(
+            "beat-transformer",
+            self.root,
+            output,
+            partition,
+            {"feature_cache": str(cache_root)},
+            records,
+        )
+        data_dir = BeatTransformerAdapter().prepare_data(context)
+        manifest = json.loads((data_dir / "recordings.json").read_text())
+        for row in manifest.values():
+            self.assertEqual(
+                row["annotation"], [[t, p] for t, p in zip(canonical_times, canonical_positions)]
+            )
 
     def test_default_native_augmentations_preserved_and_missing_variants_fail(self):
         rec = record(self.root, "ds", "one")

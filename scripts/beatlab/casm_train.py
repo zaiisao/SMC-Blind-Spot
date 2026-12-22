@@ -167,7 +167,7 @@ class FeatureDataset(Dataset):
         if beat_positions is None:
             positions = np.zeros(len(beats), dtype=np.int64)
         else:
-            positions = np.asarray(beat_positions, dtype=np.int64)
+            positions = np.asarray([position or 0 for position in beat_positions], dtype=np.int64)
         length = int(len(feature))
         take = min(length, self.frames)
         start = (
@@ -299,6 +299,34 @@ def main():
             "CASM native input excerpt is 1500 frames (30 seconds); reduced values require allow_reduced_excerpt"
         )
     hyper = dict(cfg.get("model", {}))
+    compatibility_signature = {
+        "architecture": args.architecture,
+        "recipe": args.recipe,
+        "seed": args.seed,
+        "model_hyperparameters": hyper,
+        "training_config": cfg,
+        "partition": manifest.get("partition"),
+        "recordings": {
+            recording_id: {
+                key: row.get(key)
+                for key in (
+                    "dataset_id",
+                    "role",
+                    "annotation_sha256",
+                    "beat_times",
+                    "beat_positions",
+                    "downbeat_available",
+                )
+            }
+            for recording_id, row in sorted(manifest["recordings"].items())
+        },
+        "upstream_casm_revision": subprocess.check_output(
+            ["git", "-C", str(CASM), "rev-parse", "HEAD"], text=True
+        ).strip(),
+        "upstream_beat_this_revision": subprocess.check_output(
+            ["git", "-C", str(ROOT), "rev-parse", "HEAD:third-party/beat_this"], text=True
+        ).strip(),
+    }
     model = build_model(args.architecture, hyper).to(device)
     optimizer = torch.optim.AdamW(
         model.parameters(),
@@ -310,6 +338,10 @@ def main():
         state = torch.load(args.resume, map_location="cpu", weights_only=False)
         if state.get("architecture") != args.architecture or state.get("recipe") != args.recipe:
             raise ValueError("resume checkpoint architecture or recipe does not match this run")
+        if state.get("compatibility_signature") != compatibility_signature:
+            raise ValueError(
+                "resume checkpoint scientific configuration, dataset annotations, or source revisions do not match this run"
+            )
         model.load_state_dict(state["model_state"], strict=True)
         optimizer.load_state_dict(state["optimizer_state"])
         start_epoch = int(state["epoch"])
@@ -442,6 +474,7 @@ def main():
             "upstream_casm_revision": subprocess.check_output(
                 ["git", "-C", str(CASM), "rev-parse", "HEAD"], text=True
             ).strip(),
+            "compatibility_signature": compatibility_signature,
         }
         for dest in (ckpt_dir / f"epoch-{epoch + 1:04d}.pt", ckpt_dir / "latest.pt"):
             fd, tmp = tempfile.mkstemp(prefix="ckpt-", suffix=".pt", dir=ckpt_dir)

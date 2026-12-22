@@ -1,5 +1,8 @@
 name: smc-blind-spot
-exclude_datasets: [smc, gtzan]
+exclude_datasets: [gtzan]
+exclude_datasets_by_role:
+  train: [smc]
+  validation: [smc]
 seed: 0
 ratios:
   train: 0.8

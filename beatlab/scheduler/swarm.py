@@ -33,6 +33,39 @@ def sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def checkpoint_inputs(model_config: dict[str, Any], project_root: Path) -> list[dict[str, str]]:
+    candidates: list[tuple[str, str]] = []
+    for key in ("resume_checkpoint", "inference_checkpoint"):
+        if model_config.get(key):
+            candidates.append((key, str(model_config[key])))
+    initialization = model_config.get("initialization")
+    if isinstance(initialization, dict) and initialization.get("checkpoint"):
+        candidates.append(("initialization.checkpoint", str(initialization["checkpoint"])))
+    hyperparameters = model_config.get("hyperparameters", {})
+    for key in ("resume_checkpoint", "base_model", "init_encoder_from", "init_all_from"):
+        if hyperparameters.get(key):
+            candidates.append((f"hyperparameters.{key}", str(hyperparameters[key])))
+
+    result = []
+    for key, configured_path in candidates:
+        path = Path(configured_path).expanduser()
+        if not path.is_absolute():
+            path = project_root / path
+        path = path.resolve()
+        if not path.is_file():
+            raise FileNotFoundError(f"configured checkpoint does not exist: {path}")
+        result.append({"key": key, "path": str(path), "sha256": _sha256_file(path)})
+    return result
+
+
 def current_parent_revision(project_root: Path) -> str:
     return subprocess.check_output(
         ["git", "-C", str(project_root), "rev-parse", "HEAD"], text=True
@@ -46,6 +79,7 @@ def expand(
     parent_revision: str = "unknown",
     registry_sha256: str = "unknown",
     upstream_revisions: dict[str, str] | None = None,
+    project_root: Path | None = None,
 ) -> list[dict[str, Any]]:
     """Expand model x partition x seed; identity includes complete manifest."""
     runs = []
@@ -58,6 +92,7 @@ def expand(
         configured_python = config.get("environments", {}).get(model["name"])
         if configured_python:
             model_config["python_executable"] = configured_python
+        checkpoint_manifest = checkpoint_inputs(model_config, project_root or Path.cwd())
         manifest = manifest_contents[partition["name"]]
         resolved = {
             "model": model["name"],
@@ -71,6 +106,7 @@ def expand(
             "parent_revision": parent_revision,
             "registry_sha256": registry_sha256,
             "upstream_revision": upstream_revisions.get(model["name"], "unknown"),
+            "checkpoint_inputs": checkpoint_manifest,
         }
         digest = sha256_bytes(json.dumps(resolved, sort_keys=True, separators=(",", ":")).encode())[
             :12
@@ -92,6 +128,15 @@ def prepare_run(
         adapter = ADAPTERS[model](python_executable=run["model_config"].get("python_executable"))
     else:
         adapter = ADAPTERS[model]()
+    actual_revision = adapter.pinned_revision()
+    expected_revision = run.get("upstream_revision", "unknown")
+    if expected_revision != "unknown" and actual_revision != expected_revision:
+        raise ValueError(
+            f"upstream source revision changed for {model}: planned {expected_revision}, found {actual_revision}"
+        )
+    current_checkpoint_inputs = checkpoint_inputs(run["model_config"], project_root)
+    if current_checkpoint_inputs != run.get("checkpoint_inputs", []):
+        raise ValueError("checkpoint inputs changed after run planning")
     output_dir = (project_root / run["output_dir"] / run["run_id"]).resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
     config = {**run["model_config"], "seed": run["seed"]}
@@ -104,7 +149,7 @@ def prepare_run(
     context = RunContext(run["run_id"], project_root, output_dir, run["manifest"], config, records)
     native_data = adapter.prepare_data(context)
     command = adapter.training_command(context)
-    revision = adapter.pinned_revision()
+    revision = actual_revision
     selected_ids = [
         rid
         for role in ("train", "validation", "test")
@@ -160,6 +205,18 @@ def prepare_run(
         "resolved_hyperparameters": config.get("hyperparameters", {}),
         "random_seed": run["seed"],
         "initialization": init,
+        "initialization_mode": (
+            "explicit_resume"
+            if config.get("resume_checkpoint")
+            or config.get("hyperparameters", {}).get("resume_checkpoint")
+            else "pretrained_initialization"
+            if init != "scratch"
+            or any(
+                config.get("hyperparameters", {}).get(key)
+                for key in ("base_model", "init_encoder_from", "init_all_from")
+            )
+            else "fresh_training"
+        ),
         "initialization_checkpoints": init_checkpoints,
         "resolved_configuration": {
             "model": config,
@@ -167,10 +224,11 @@ def prepare_run(
             "gpu_required": run["gpu"],
         },
         "native_training_command": command,
-        "native_overlay_patch_version": "beatlab-native-paths-membership-no-test-v1",
+        "native_overlay_patch_version": "pending",
         "output_directory": str(output_dir),
         "native_data_directory": str(native_data),
         "checkpoint_directory": str(output_dir / "checkpoints"),
+        "checkpoint_inputs": current_checkpoint_inputs,
     }
     if model in {"mscnn_casm", "tcn_casm"}:
         provenance["native_overlay_patch_version"] = "beatlab-controlled-casm-training-v1"
@@ -190,6 +248,10 @@ def prepare_run(
         provenance["native_overlay_patch_version"] = (
             "beatlab-explicit-membership-native-targets-seeded-augment-v1"
         )
+    elif model in {"beat_this", "explore_this", "alignbeat"}:
+        from beatlab.adapters.native import PATCH_VERSION
+
+        provenance["native_overlay_patch_version"] = PATCH_VERSION
     prov = output_dir / "provenance.json"
     prov.write_text(json.dumps(provenance, sort_keys=True, indent=2) + "\n")
     plan = {
@@ -250,6 +312,7 @@ def prepare_swarm(
         parent_revision=parent,
         registry_sha256=registry_sha,
         upstream_revisions=upstream,
+        project_root=project_root,
     )
     return [prepare_run(run, records, registry_sha, project_root) for run in runs]
 

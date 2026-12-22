@@ -51,6 +51,19 @@
   },
   "group_aware": false,
   "name": "smc-blind-spot",
+  "policy": {
+    "exclude_datasets": [
+      "gtzan"
+    ],
+    "exclude_datasets_by_role": {
+      "train": [
+        "smc"
+      ],
+      "validation": [
+        "smc"
+      ]
+    }
+  },
   "recordings": {
     "test": [
       "asap/Bach_Fugue_bwv_846_Shi05M",
@@ -4401,5 +4414,20 @@
   },
   "schema": "beatlab.partition.v1",
   "seed": 0,
-  "sha256": "97388c7acd63d75caf412d4e5277b6827e70faf92f94713a9ccb07dde384ad8d"
+  "selection": {
+    "exclude_datasets": [
+      "gtzan"
+    ],
+    "explicit_roles": {
+      "test": true,
+      "train": true,
+      "validation": true
+    },
+    "folds": null,
+    "folds_by_role": {},
+    "include_datasets": null,
+    "ratios": null,
+    "selection_basis": "preserved existing membership; original generation rules unavailable"
+  },
+  "sha256": "a34a040ebaefa86da2221247977a0afa5a0c74e7f5602c45406472174fb21e44"
 }

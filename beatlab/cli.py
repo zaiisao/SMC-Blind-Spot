@@ -99,6 +99,12 @@ def main(argv: Sequence[str] | None = None) -> int:
                     "recordings": len(rows),
                     "datasets": dict(Counter(r.dataset_id for r in rows)),
                     "downbeat_available": sum(r.downbeat_available for r in rows),
+                    "annotation_problem_count": sum(bool(r.annotation_issues) for r in rows),
+                    "annotation_problems": [
+                        {"recording_id": r.recording_id, "issues": list(r.annotation_issues)}
+                        for r in rows
+                        if r.annotation_issues
+                    ],
                 },
                 indent=2,
             )
