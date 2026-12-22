@@ -1,15 +1,2 @@
 model: beat_transformer
-name: beatlab-beat-transformer
 python: /home/sogang/mnt/db_2/anaconda3/envs/beatlab-beat-transformer/bin/python
-base_environment: /home/sogang/mnt/db_2/anaconda3/envs/analyze-smc
-python_version: 3.10
-packages:
-  numpy: 1.24.3
-  torch: 2.7.1+cu118
-  librosa: 0.11.0
-  madmom: 0.16.1
-  tensorflow: 2.12.1
-  spleeter: 2.4.2
-cuda_required: true
-madmom_compatibility: sitecustomize aliases for removed collections and NumPy names
-feature_extraction_environment: analyze-smc (TensorFlow Spleeter graph uses CPU in this environment)

@@ -13,11 +13,11 @@ import tempfile
 from pathlib import Path
 
 from beatlab.adapters.base import RunContext
+from beatlab.config import PROJECT_ROOT
 from beatlab.datasets.registry import annotation_digest, validate_annotation
 from beatlab.features.beat_transformer import safe_id
 from beatlab.hashing import sha256_json
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
 REPOSITORY = PROJECT_ROOT / "third-party/Beat-Transformer"
 PATCH_VERSION = "beatlab-upstream-loop-explicit-mmap-membership-seeded-v6"
 

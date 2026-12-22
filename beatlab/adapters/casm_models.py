@@ -15,9 +15,9 @@ from pathlib import Path
 from typing import Any
 
 from beatlab.adapters.base import RunContext
+from beatlab.config import PROJECT_ROOT
 from beatlab.datasets.registry import annotation_digest, validate_annotation
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
 CASM_ROOT = PROJECT_ROOT / "third-party/casm-beat-tracking"
 PINNED_BEATTHIS = CASM_ROOT / "mirex2026/third_party/beat_this"
 TRAIN_SCRIPT = PROJECT_ROOT / "scripts/beatlab/casm_train.py"

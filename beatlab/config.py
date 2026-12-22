@@ -48,14 +48,7 @@ ENVIRONMENT_FIELDS = {
     "models",
     "model",
     "python",
-    "name",
     "assets",
-    "base_environment",
-    "python_version",
-    "packages",
-    "cuda_required",
-    "madmom_compatibility",
-    "feature_extraction_environment",
 }
 PARTITION_FIELDS = {
     "name",
@@ -289,7 +282,8 @@ def resolve_swarm_config(
     resolved["seeds"] = seeds
     if len(seeds) != len(set(seeds)):
         raise ValueError("swarm seeds must be unique")
-    if not isinstance(resolved.get("gpu", True), bool):
+    resolved.setdefault("gpu", True)
+    if not isinstance(resolved["gpu"], bool):
         raise ValueError("swarm gpu must be a boolean")
     if "gpu_pool" in resolved:
         pool = resolved["gpu_pool"]

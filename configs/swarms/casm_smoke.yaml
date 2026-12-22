@@ -1,6 +1,5 @@
 environment_config: configs/environments/casm.yaml
 output_dir: /tmp/beatlab_casm_smoke
-gpu: true
 gpu_pool: [0, 2]
 seeds: [1812]
 models:

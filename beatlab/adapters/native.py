@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from beatlab.adapters.base import RunContext
+from beatlab.config import PROJECT_ROOT
 from beatlab.datasets.registry import (
     Recording,
     annotation_digest,
@@ -35,7 +36,6 @@ MODEL_SOURCES = {
     "explore_this": ("third-party/explore_this", "explore_this", ["explore_this"]),
     "alignbeat": ("third-party/AlignBeat", "beat_this", ["beat_this", "alignbeat"]),
 }
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
 PARTITION_CONTROL_OVERRIDES = {
     "data_dir",
     "checkpoint_dir",

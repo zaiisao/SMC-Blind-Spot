@@ -1,7 +1,6 @@
 # Planning example only. Do not execute without verifying manifests and caches.
 output_dir: experiments/beatlab/six-model-matrix
 seeds: [0, 1]
-gpu: true
 gpu_pool: [0, 1]
 models:
   - model_config: configs/models/beat_this.yaml

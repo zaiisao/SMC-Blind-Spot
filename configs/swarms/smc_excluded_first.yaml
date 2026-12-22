@@ -1,7 +1,6 @@
 # Planning prepares native trees; queue execution still requires --execute.
 environment_config: environments/research.yaml
 output_dir: experiments/beatlab/smc-excluded-first
-gpu: true
 gpu_pool: [0, 1, 2, 3]
 seeds: [0]
 models:
