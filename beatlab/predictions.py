@@ -87,9 +87,7 @@ def write_predictions(path: str | Path, payload: dict[str, Any]) -> None:
     destination.write_text(json.dumps(value, sort_keys=True, indent=2, allow_nan=False) + "\n")
 
 
-def _metric_summary(pairs: list[tuple[list[float], list[float]]]) -> dict[str, float]:
-    if not pairs:
-        return {}
+def _score(reference: list[float], estimate: list[float]) -> dict[str, float]:
     try:
         import numpy as np
         from mir_eval.beat import evaluate
@@ -97,16 +95,17 @@ def _metric_summary(pairs: list[tuple[list[float], list[float]]]) -> dict[str, f
         raise RuntimeError(
             "shared evaluation requires mir_eval in the evaluation environment"
         ) from error
-    results = [
-        evaluate(
-            np.asarray(reference, dtype=float),
-            np.asarray(estimate, dtype=float),
-            **METRIC_PARAMETERS,
-        )
-        for reference, estimate in pairs
-    ]
-    keys = sorted({key for result in results for key in result})
-    return {key: mean(float(result[key]) for result in results) for key in keys}
+    result = evaluate(
+        np.asarray(reference, dtype=float),
+        np.asarray(estimate, dtype=float),
+        **METRIC_PARAMETERS,
+    )
+    return {key: float(value) for key, value in result.items()}
+
+
+def _average(scores: list[dict[str, float]]) -> dict[str, float]:
+    keys = {key for score in scores for key in score}
+    return {key: mean(score[key] for score in scores) for key in keys}
 
 
 def evaluate_predictions(
@@ -141,10 +140,10 @@ def evaluate_predictions(
         )
 
     per_recording: dict[str, Any] = {}
-    dataset_pairs: dict[str, dict[str, list[tuple[list[float], list[float]]]]] = defaultdict(
+    dataset_scores: dict[str, dict[str, list[dict[str, float]]]] = defaultdict(
         lambda: {"beat": [], "downbeat": []}
     )
-    all_pairs: dict[str, list[tuple[list[float], list[float]]]] = {"beat": [], "downbeat": []}
+    all_scores: dict[str, list[dict[str, float]]] = {"beat": [], "downbeat": []}
     for recording_id in sorted(expected_ids):
         prediction = predictions[recording_id]
         record: Recording = records[recording_id]
@@ -157,10 +156,10 @@ def evaluate_predictions(
             continue
         metrics: dict[str, Any] = {"dataset_id": record.dataset_id, "status": "evaluated"}
         if record.beat_times:
-            beat_pair = (list(record.beat_times), prediction["beat_times_seconds"])
-            dataset_pairs[record.dataset_id]["beat"].append(beat_pair)
-            all_pairs["beat"].append(beat_pair)
-            metrics["beat"] = _metric_summary([beat_pair])
+            score = _score(list(record.beat_times), prediction["beat_times_seconds"])
+            dataset_scores[record.dataset_id]["beat"].append(score)
+            all_scores["beat"].append(score)
+            metrics["beat"] = score
         else:
             metrics["beat_status"] = "missing_reference"
 
@@ -173,10 +172,10 @@ def evaluate_predictions(
         elif downbeats is None:
             metrics["downbeat_status"] = "missing_prediction"
         else:
-            downbeat_pair = (list(record.downbeat_times), downbeats)
-            dataset_pairs[record.dataset_id]["downbeat"].append(downbeat_pair)
-            all_pairs["downbeat"].append(downbeat_pair)
-            metrics["downbeat"] = _metric_summary([downbeat_pair])
+            score = _score(list(record.downbeat_times), downbeats)
+            dataset_scores[record.dataset_id]["downbeat"].append(score)
+            all_scores["downbeat"].append(score)
+            metrics["downbeat"] = score
             metrics["downbeat_status"] = "evaluated"
         per_recording[recording_id] = metrics
 
@@ -195,12 +194,10 @@ def evaluate_predictions(
         "aggregation": "arithmetic mean of per-recording mir_eval scores",
         "per_recording": per_recording,
         "per_dataset": {
-            dataset: {
-                metric: _metric_summary(pairs) for metric, pairs in role_metrics.items() if pairs
-            }
-            for dataset, role_metrics in sorted(dataset_pairs.items())
+            dataset: {metric: _average(scores) for metric, scores in metrics.items() if scores}
+            for dataset, metrics in sorted(dataset_scores.items())
         },
         "macro_average": {
-            metric: _metric_summary(pairs) for metric, pairs in all_pairs.items() if pairs
+            metric: _average(scores) for metric, scores in all_scores.items() if scores
         },
     }
