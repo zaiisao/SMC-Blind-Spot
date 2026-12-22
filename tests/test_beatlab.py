@@ -8,12 +8,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from beatlab.adapters.base import RunContext
-from beatlab.adapters.native import (
-    AlignBeatAdapter,
-    BeatThisAdapter,
-    ExploreThisAdapter,
-    _patched_train_script,
-)
+from beatlab.adapters.native import _patched_train_script
 from beatlab.datasets.registry import (
     BeatThisImporter,
     Recording,
@@ -22,7 +17,13 @@ from beatlab.datasets.registry import (
     write_registry,
 )
 from beatlab.partitions.engine import create_partition, load_manifest, save_manifest
-from beatlab.scheduler.swarm import expand, prepare_swarm
+from beatlab.scheduler.swarm import ADAPTERS, expand, prepare_swarm
+
+BeatThisAdapter = ADAPTERS["beat_this"]
+ExploreThisAdapter = ADAPTERS["explore_this"]
+AlignBeatAdapter = ADAPTERS["alignbeat"]
+MSCNNCASMAdapter = ADAPTERS["mscnn_casm"]
+TCNCASMAdapter = ADAPTERS["tcn_casm"]
 
 
 def record(root, dataset, stem, *, downbeats=False, group=None, feature=True):
@@ -219,20 +220,24 @@ class BeatLabTests(unittest.TestCase):
                 "test": [],
             }
         }
-        from beatlab.adapters.native import AlignBeatAdapter, ExploreThisAdapter
+        from beatlab.scheduler.swarm import ADAPTERS
+
+        AlignBeatAdapter = ADAPTERS["alignbeat"]
+        ExploreThisAdapter = ADAPTERS["explore_this"]
 
         for adapter_type in (BeatThisAdapter, ExploreThisAdapter, AlignBeatAdapter):
-            output = self.root / adapter_type.__name__
+            adapter = adapter_type()
+            output = self.root / adapter.name
             output.mkdir()
             context = RunContext(
-                adapter_type.__name__,
+                adapter.name,
                 self.root,
                 output,
                 partition,
                 {"hyperparameters": {"pitch_augmentation": False, "tempo_augmentation": False}},
                 [complete, partial],
             )
-            native = adapter_type().prepare_data(context)
+            native = adapter.prepare_data(context)
             complete_file = native / "annotations/fixture/annotations/beats/complete.beats"
             partial_file = (
                 native / "annotations/fixture__beatlab_no_downbeats/annotations/beats/partial.beats"
@@ -544,7 +549,8 @@ class BeatLabTests(unittest.TestCase):
             upstream_revisions={"beat_this": "expected"},
         )[0]
         with patch(
-            "beatlab.adapters.native.BeatThisAdapter.pinned_revision", return_value="actual"
+            "beatlab.adapters.native.NativeBeatTrackingAdapter.pinned_revision",
+            return_value="actual",
         ):
             with self.assertRaisesRegex(ValueError, "source revision changed"):
                 from beatlab.scheduler.swarm import prepare_run
@@ -631,7 +637,10 @@ class BeatLabTests(unittest.TestCase):
         import numpy as np
 
         from beatlab.adapters.beat_transformer import BeatTransformerAdapter
-        from beatlab.adapters.casm_models import MSCNNCASMAdapter, TCNCASMAdapter
+        from beatlab.scheduler.swarm import ADAPTERS
+
+        MSCNNCASMAdapter = ADAPTERS["mscnn_casm"]
+        TCNCASMAdapter = ADAPTERS["tcn_casm"]
         from beatlab.features.beat_transformer import atomic_save_feature
 
         canonical_text = "0.125 1\n0.5 2\n0.875 3\n"
@@ -662,10 +671,11 @@ class BeatLabTests(unittest.TestCase):
         }
         native_results = []
         for adapter_type in (BeatThisAdapter, ExploreThisAdapter, AlignBeatAdapter):
-            output = self.root / adapter_type.__name__
+            adapter = adapter_type()
+            output = self.root / adapter.name
             output.mkdir()
             context = RunContext(
-                adapter_type.__name__,
+                adapter.name,
                 self.root,
                 output,
                 partition,
@@ -681,10 +691,11 @@ class BeatLabTests(unittest.TestCase):
 
         casm_outputs = []
         for adapter_type in (MSCNNCASMAdapter, TCNCASMAdapter):
-            output = self.root / adapter_type.__name__
+            adapter = adapter_type()
+            output = self.root / adapter.name
             output.mkdir()
-            context = RunContext(adapter_type.__name__, self.root, output, partition, {}, records)
-            casm_outputs.append(adapter_type().prepare_data(context))
+            context = RunContext(adapter.name, self.root, output, partition, {}, records)
+            casm_outputs.append(adapter.prepare_data(context))
         for output in casm_outputs:
             manifest = json.loads((output / "manifest.json").read_text())
             for row in manifest["recordings"].values():
@@ -780,7 +791,9 @@ class BeatLabTests(unittest.TestCase):
             BeatThisAdapter().training_command(ctx)
 
     def test_alignbeat_scratch_and_native_checkpoint_initialization(self):
-        from beatlab.adapters.native import AlignBeatAdapter
+        from beatlab.scheduler.swarm import ADAPTERS
+
+        AlignBeatAdapter = ADAPTERS["alignbeat"]
 
         scratch = RunContext(
             "scratch",

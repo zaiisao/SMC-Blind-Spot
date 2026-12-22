@@ -8,8 +8,10 @@ from pathlib import Path
 import numpy as np
 
 from beatlab.adapters.base import RunContext
-from beatlab.adapters.casm_models import MSCNNCASMAdapter, TCNCASMAdapter
 from beatlab.scheduler.swarm import ADAPTERS
+
+MSCNNCASMAdapter = ADAPTERS["mscnn_casm"]
+TCNCASMAdapter = ADAPTERS["tcn_casm"]
 
 
 def npy_bytes(array):

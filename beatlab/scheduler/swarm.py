@@ -6,25 +6,26 @@ import hashlib
 import itertools
 import json
 import subprocess
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 from beatlab.adapters.base import RunContext
 from beatlab.adapters.beat_transformer import BeatTransformerAdapter
-from beatlab.adapters.casm_models import MSCNNCASMAdapter, TCNCASMAdapter
-from beatlab.adapters.native import AlignBeatAdapter, BeatThisAdapter, ExploreThisAdapter
+from beatlab.adapters.casm_models import CASMBackboneAdapter
+from beatlab.adapters.native import NativeBeatTrackingAdapter
 from beatlab.datasets.registry import Recording, read_registry
 from beatlab.partitions.engine import load_manifest
 from beatlab.scheduler.runner import run_plan
 
 ADAPTERS = {
-    "beat_this": BeatThisAdapter,
-    "explore_this": ExploreThisAdapter,
-    "alignbeat": AlignBeatAdapter,
-    "beat_transformer": BeatTransformerAdapter,
-    "mscnn_casm": MSCNNCASMAdapter,
-    "tcn_casm": TCNCASMAdapter,
+    name: partial(NativeBeatTrackingAdapter, name=name)
+    for name in ("beat_this", "explore_this", "alignbeat")
 }
+ADAPTERS["beat_transformer"] = BeatTransformerAdapter
+ADAPTERS.update(
+    {name: partial(CASMBackboneAdapter, name=name) for name in ("mscnn_casm", "tcn_casm")}
+)
 
 
 def sha256_bytes(data: bytes) -> str:

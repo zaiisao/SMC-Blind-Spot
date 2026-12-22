@@ -566,30 +566,3 @@ class NativeBeatTrackingAdapter:
         self, context: RunContext, native_data: Path, recording_ids: list[str]
     ) -> dict[str, Any]:
         return {"native_overlay_patch_version": PATCH_VERSION}
-
-
-class BeatThisAdapter(NativeBeatTrackingAdapter):
-    def __init__(
-        self,
-        python_executable: str | Path | None = None,
-        repository: str | Path = "third-party/beat_this",
-    ):
-        super().__init__(python_executable, repository, name="beat_this")
-
-
-class ExploreThisAdapter(NativeBeatTrackingAdapter):
-    def __init__(
-        self,
-        python_executable: str | Path | None = None,
-        repository: str | Path = "third-party/explore_this",
-    ):
-        super().__init__(python_executable, repository, name="explore_this")
-
-
-class AlignBeatAdapter(NativeBeatTrackingAdapter):
-    def __init__(
-        self,
-        python_executable: str | Path | None = None,
-        repository: str | Path = "third-party/AlignBeat",
-    ):
-        super().__init__(python_executable, repository, name="alignbeat")

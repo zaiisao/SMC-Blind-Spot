@@ -9,8 +9,6 @@ from unittest.mock import patch
 import yaml
 
 from beatlab.adapters.base import RunContext
-from beatlab.adapters.casm_models import MSCNNCASMAdapter, TCNCASMAdapter
-from beatlab.adapters.native import BeatThisAdapter
 from beatlab.cli import main
 from beatlab.config import (
     PROJECT_ROOT,
@@ -19,6 +17,11 @@ from beatlab.config import (
     resolve_path,
     resolve_swarm_config,
 )
+from beatlab.scheduler.swarm import ADAPTERS
+
+BeatThisAdapter = ADAPTERS["beat_this"]
+MSCNNCASMAdapter = ADAPTERS["mscnn_casm"]
+TCNCASMAdapter = ADAPTERS["tcn_casm"]
 
 
 class BeatLabConfigurationTests(unittest.TestCase):
@@ -66,11 +69,15 @@ class BeatLabConfigurationTests(unittest.TestCase):
 
             adapter = BeatThisAdapter() if old_model["name"] == "beat_this" else None
             if old_model["name"] == "explore_this":
-                from beatlab.adapters.native import ExploreThisAdapter
+                from beatlab.scheduler.swarm import ADAPTERS
+
+                ExploreThisAdapter = ADAPTERS["explore_this"]
 
                 adapter = ExploreThisAdapter()
             elif old_model["name"] == "alignbeat":
-                from beatlab.adapters.native import AlignBeatAdapter
+                from beatlab.scheduler.swarm import ADAPTERS
+
+                AlignBeatAdapter = ADAPTERS["alignbeat"]
 
                 adapter = AlignBeatAdapter()
             assert adapter is not None

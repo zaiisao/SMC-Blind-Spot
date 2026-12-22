@@ -373,13 +373,3 @@ class CASMBackboneAdapter:
             ),
             "feature_manifest": str(native_data / "manifest.json"),
         }
-
-
-class MSCNNCASMAdapter(CASMBackboneAdapter):
-    def __init__(self, python_executable: str | Path | None = None):
-        super().__init__(python_executable, name="mscnn_casm")
-
-
-class TCNCASMAdapter(CASMBackboneAdapter):
-    def __init__(self, python_executable: str | Path | None = None):
-        super().__init__(python_executable, name="tcn_casm")

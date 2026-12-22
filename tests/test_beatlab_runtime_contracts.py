@@ -8,10 +8,15 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from beatlab.adapters.casm_models import MSCNNCASMAdapter, TCNCASMAdapter
-from beatlab.adapters.native import AlignBeatAdapter, BeatThisAdapter, ExploreThisAdapter
 from beatlab.predictions import load_predictions
 from beatlab.scheduler.runner import run_plan
+from beatlab.scheduler.swarm import ADAPTERS
+
+BeatThisAdapter = ADAPTERS["beat_this"]
+ExploreThisAdapter = ADAPTERS["explore_this"]
+AlignBeatAdapter = ADAPTERS["alignbeat"]
+MSCNNCASMAdapter = ADAPTERS["mscnn_casm"]
+TCNCASMAdapter = ADAPTERS["tcn_casm"]
 
 
 class AdapterContractTests(unittest.TestCase):
