@@ -547,8 +547,38 @@ class NativeBeatTrackingAdapter:
         overlay = context.output_dir / "native_overlay"
         return {"PYTHONPATH": str(overlay)}
 
-    def inference_command(self, context: RunContext, audio_path: str) -> list[str]:
-        return ["python", "-m", f"{self.package_name}.cli", audio_path]
+    def inference_command(
+        self, context: RunContext, feature_path: str, recording_id: str | None = None
+    ) -> list[str]:
+        checkpoint = context.config.get("inference_checkpoint")
+        if not checkpoint or not Path(checkpoint).is_file():
+            raise FileNotFoundError(
+                "native inference requires an existing explicit inference_checkpoint"
+            )
+        if not recording_id:
+            raise ValueError("native inference requires recording_id")
+        overlay, _ = self._runtime_overlay(context)
+        output = context.output_dir / "prediction.json"
+        return [
+            str(self._python_executable()),
+            str(PROJECT_ROOT / "scripts/beatlab/native_infer.py"),
+            "--model",
+            self.name,
+            "--feature-path",
+            str(feature_path),
+            "--recording-id",
+            recording_id,
+            "--checkpoint",
+            str(checkpoint),
+            "--decoder",
+            str(context.config.get("decoder", "minimal")),
+            "--device",
+            str(context.config.get("device", "cuda:0")),
+            "--hyperparameters",
+            json.dumps(context.config.get("hyperparameters", {}), sort_keys=True),
+            "--output",
+            str(output),
+        ]
 
     def provenance(
         self, context: RunContext, native_data: Path, recording_ids: list[str]

@@ -152,6 +152,24 @@ def _load_model_reference(entry: Mapping[str, Any], project_root: Path) -> dict[
     return model
 
 
+def load_model_config(
+    path: str | Path,
+    *,
+    overrides: Mapping[str, Any] | None = None,
+    project_root: Path = PROJECT_ROOT,
+) -> dict[str, Any]:
+    """Load one authoritative model definition and resolve its configured paths."""
+    model = _load_model_reference(
+        {"model_config": str(path), "overrides": dict(overrides or {})}, project_root
+    )
+    return _resolve_model_paths(model, project_root)
+
+
+def load_environment_config(path: str | Path, project_root: Path = PROJECT_ROOT) -> dict[str, str]:
+    """Return the configured interpreter for each model."""
+    return _resolve_environment_config(path, project_root)
+
+
 def _resolve_environment_config(path: str | Path, project_root: Path) -> dict[str, str]:
     environment_path = resolve_path(path, project_root)
     config = load_yaml(environment_path, project_root)
@@ -247,12 +265,6 @@ def resolve_swarm_config(
             raise ValueError(f"model hyperparameters must be a mapping for {name}")
         models.append(_resolve_model_paths(model, project_root))
     resolved["models"] = models
-    selected_models = {model["name"] for model in models}
-    unused_environments = sorted(set(resolved.get("environments", {})) - selected_models)
-    if unused_environments:
-        raise ValueError(
-            f"environment paths configured for models not selected by this swarm: {unused_environments}"
-        )
     for model in models:
         assigned_python = resolved.get("environments", {}).get(model["name"])
         configured_python = model.get("python_executable")

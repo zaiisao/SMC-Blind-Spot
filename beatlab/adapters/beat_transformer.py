@@ -65,10 +65,24 @@ class BeatTransformerAdapter:
         self.python_executable = python_executable
 
     def pinned_revision(self) -> str:
-        return subprocess.check_output(
+        revision = subprocess.check_output(
             ["git", "-C", str(PROJECT_ROOT), "rev-parse", "HEAD:third-party/Beat-Transformer"],
             text=True,
         ).strip()
+        status = subprocess.check_output(
+            ["git", "-C", str(self.repository), "status", "--porcelain", "--untracked-files=all"],
+            text=True,
+        )
+        if status:
+            raise RuntimeError("Beat Transformer source checkout has unverified local changes")
+        active_revision = subprocess.check_output(
+            ["git", "-C", str(self.repository), "rev-parse", "HEAD"], text=True
+        ).strip()
+        if active_revision != revision:
+            raise RuntimeError(
+                f"Beat Transformer checkout does not match parent pin: expected {revision}, found {active_revision}"
+            )
+        return revision
 
     def environment_requirements(self) -> dict[str, str]:
         return {
@@ -407,17 +421,38 @@ print(np.__version__, torch.__version__, librosa.__version__, madmom.__version__
             additions.append(str(Path(configured).expanduser()))
         return {"PYTHONPATH": os.pathsep.join(additions)}
 
-    def inference_command(self, context: RunContext, audio_path: str) -> list[str]:
+    def inference_command(
+        self, context: RunContext, audio_path: str, recording_id: str | None = None
+    ) -> list[str]:
+        checkpoint = context.config.get("inference_checkpoint")
+        if not checkpoint or not Path(checkpoint).is_file():
+            raise FileNotFoundError(
+                "Beat Transformer inference requires an existing explicit inference_checkpoint"
+            )
+        if not recording_id:
+            raise ValueError("Beat Transformer inference requires recording_id")
+        feature_path = (
+            Path(context.config["feature_cache"]).expanduser()
+            / safe_id(recording_id)
+            / "demixed.npy"
+        )
+        if not feature_path.is_file():
+            raise FileNotFoundError(
+                f"Beat Transformer cached feature missing for {recording_id}: {feature_path}"
+            )
         command = [
             str(self._python_executable()),
             str(PROJECT_ROOT / "scripts/beatlab/beat_transformer_checkpoint_infer.py"),
-            str(audio_path),
+            "--demixed-feature",
+            str(feature_path),
             "--checkpoint",
-            str(context.output_dir / "checkpoints/latest.pt"),
+            str(checkpoint),
             "--repo-root",
             str(PROJECT_ROOT),
             "--output",
             str(context.output_dir / "inference.npz"),
+            "--device",
+            str(context.config.get("device", "cuda:0")),
         ]
         for key, value in context.config.get("hyperparameters", {}).items():
             if key in {"dmodel", "nhead", "d_hid", "nlayers", "dropout", "attn_len"}:

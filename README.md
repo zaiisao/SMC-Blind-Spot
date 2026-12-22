@@ -186,4 +186,26 @@ For a persistent local GPU queue, use `beatlab queue run CONFIG --registry REGIS
 
 The one-epoch native execution results and queue behavior are documented in [reports/BEATLAB_E2E_QUEUE_VALIDATION.md](reports/BEATLAB_E2E_QUEUE_VALIDATION.md).
 
+### Unified inference and evaluation
+
+Inference requires an explicit checkpoint and a partition role. The model can be selected from a model YAML or a swarm YAML; the adapter verifies checkpoint provenance and uses the model's configured research Python interpreter.
+
+```bash
+beatlab infer beat_this \
+  --config configs/models/beat_this.yaml \
+  --checkpoint experiments/run/checkpoints/model.ckpt \
+  --registry data/beatlab/recordings.jsonl \
+  --partition experiments/partitions/smc-blind-spot.json \
+  --role test \
+  --output experiments/predictions/beat_this-test.json \
+  --gpu 2 --execute
+
+beatlab evaluate experiments/predictions/beat_this-test.json \
+  --registry data/beatlab/recordings.jsonl \
+  --partition experiments/partitions/smc-blind-spot.json \
+  --role test
+```
+
+Evaluation requires predictions for exactly the selected role. It runs `mir_eval.beat.evaluate` for each recording with the parameter values recorded in the result, then reports the arithmetic mean of per-recording scores, including per-dataset and overall summaries. Missing references, unsupported downbeat output, missing downbeat predictions, and failed inference are reported separately. Runtime verification and known limits are recorded in [docs/beatlab/phase-4-to-6.md](docs/beatlab/phase-4-to-6.md).
+
 The first one-seed SMC/GTZAN-excluded production matrix is in [configs/swarms/smc_excluded_first.yaml](configs/swarms/smc_excluded_first.yaml). Its fixed recording membership is [configs/partitions/smc_blind_spot.json](configs/partitions/smc_blind_spot.json). Use `beatlab swarm plan configs/swarms/smc_excluded_first.yaml --registry data/beatlab/recordings.jsonl` to prepare a dry-run; launch remains a separate explicit `beatlab queue run ... --execute` step. The full asset coverage, estimated steps, checkpoint continuation and inference results are in [reports/BEATLAB_QUEUE_PRODUCTION_VALIDATION.md](reports/BEATLAB_QUEUE_PRODUCTION_VALIDATION.md).

@@ -44,6 +44,7 @@ class PredictionContractTests(unittest.TestCase):
             "schema": "beatlab.predictions.v1",
             "model": "fixture",
             "run_id": "run-1",
+            "checkpoint": {"path": "/tmp/checkpoint.pt", "sha256": "a" * 64},
             "recordings": [
                 {"recording_id": "set/one", "beat_times_seconds": [0.5, 1.0]},
             ],
@@ -57,16 +58,17 @@ class PredictionContractTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "duplicate prediction recording_id"):
                 load_predictions(path)
 
-    def test_failed_prediction_is_not_silently_ignored(self):
+    def test_failed_prediction_remains_explicit_in_prediction_file(self):
         payload = {
             "schema": "beatlab.predictions.v1",
+            "checkpoint": {"path": "/tmp/checkpoint.pt", "sha256": "a" * 64},
             "recordings": [{"recording_id": "set/one", "status": "failed", "error": "fixture"}],
         }
         with tempfile.TemporaryDirectory() as temporary_directory:
             path = Path(temporary_directory) / "predictions.json"
             path.write_text(json.dumps(payload))
-            with self.assertRaisesRegex(ValueError, "prediction failed for set/one"):
-                load_predictions(path)
+            loaded = load_predictions(path)
+            self.assertEqual(loaded["recordings"][0]["status"], "failed")
 
 
 class SharedRunnerTests(unittest.TestCase):

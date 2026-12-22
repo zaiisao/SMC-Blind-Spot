@@ -337,11 +337,17 @@ class CASMBackboneAdapter:
             args.extend(["--resume", str(Path(checkpoint).expanduser().resolve())])
         return args
 
-    def inference_command(self, context: RunContext, audio_path: str) -> list[str]:
-        checkpoint = (
-            context.config.get("inference_checkpoint")
-            or context.output_dir / "checkpoints/latest.pt"
-        )
+    def inference_command(
+        self, context: RunContext, audio_path: str, recording_id: str | None = None
+    ) -> list[str]:
+        checkpoint = context.config.get("inference_checkpoint")
+        if not checkpoint or not Path(checkpoint).is_file():
+            raise FileNotFoundError(
+                "CASM inference requires an existing explicit inference_checkpoint"
+            )
+        if not recording_id:
+            raise ValueError("CASM inference requires recording_id")
+        feature_key = f"{recording_id.split('/', 1)[1]}/track"
         return [
             str(self.python_executable),
             str(INFER_SCRIPT),
@@ -349,8 +355,10 @@ class CASMBackboneAdapter:
             self.architecture,
             "--checkpoint",
             str(checkpoint),
-            "--audio",
+            "--feature-path",
             str(audio_path),
+            "--feature-key",
+            feature_key,
             "--output",
             str(context.output_dir / "inference.npz"),
             "--decoder",

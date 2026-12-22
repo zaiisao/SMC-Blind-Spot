@@ -47,11 +47,15 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--architecture", choices=("mscnn", "tcn"), required=True)
     parser.add_argument("--checkpoint", required=True)
-    parser.add_argument("--audio", required=True)
+    parser.add_argument("--audio")
+    parser.add_argument("--feature-path")
+    parser.add_argument("--feature-key")
     parser.add_argument("--output", required=True)
     parser.add_argument("--decoder", choices=("direct", "dbn", "casm"), default="direct")
     parser.add_argument("--hyperparameters", default="{}")
     args = parser.parse_args()
+    if bool(args.audio) == bool(args.feature_path):
+        parser.error("provide exactly one of --audio or --feature-path")
     if not torch.cuda.is_available():
         raise RuntimeError("CASM inference requires CUDA; CPU fallback is disabled")
     device = torch.device("cuda")
@@ -109,15 +113,28 @@ def main():
     model.load_state_dict(weights, strict=True)
     model.to(device).eval()
 
-    import soundfile as sf
-    import soxr
-    from beat_this.preprocessing import LogMelSpect
+    if args.feature_path:
+        feature_path = Path(args.feature_path)
+        if feature_path.suffix == ".npz":
+            if not args.feature_key:
+                parser.error("NPZ feature input requires --feature-key")
+            with np.load(feature_path, allow_pickle=False) as archive:
+                spect_array = archive[args.feature_key]
+        else:
+            spect_array = np.load(feature_path, allow_pickle=False)
+        if spect_array.ndim != 2 or spect_array.shape[1] != 128:
+            raise ValueError(f"CASM feature must have shape (frames, 128), got {spect_array.shape}")
+        spect = torch.as_tensor(spect_array, dtype=torch.float32, device=device)
+    else:
+        import soundfile as sf
+        import soxr
+        from beat_this.preprocessing import LogMelSpect
 
-    wave, sr = sf.read(args.audio, dtype="float32", always_2d=True)
-    wave = wave.mean(axis=1)
-    if sr != 22050:
-        wave = soxr.resample(wave, in_rate=sr, out_rate=22050)
-    spect = LogMelSpect(device=device)(torch.as_tensor(wave, device=device))
+        wave, sr = sf.read(args.audio, dtype="float32", always_2d=True)
+        wave = wave.mean(axis=1)
+        if sr != 22050:
+            wave = soxr.resample(wave, in_rate=sr, out_rate=22050)
+        spect = LogMelSpect(device=device)(torch.as_tensor(wave, device=device))
     from beat_this.inference import split_predict_aggregate
 
     with torch.inference_mode(), torch.autocast(device_type="cuda", dtype=torch.float16):

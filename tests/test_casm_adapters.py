@@ -164,11 +164,11 @@ class CASMAdapterTests(unittest.TestCase):
 
     def test_model_specific_inference_command_keeps_decoder_separate(self):
         ctx = self.context()
-        ctx.config.update(
-            {"decoder": "casm", "inference_checkpoint": str(self.root / "weights.pt")}
-        )
+        checkpoint = self.root / "weights.pt"
+        checkpoint.write_bytes(b"fixture checkpoint")
+        ctx.config.update({"decoder": "casm", "inference_checkpoint": str(checkpoint)})
         for adapter in (MSCNNCASMAdapter(), TCNCASMAdapter()):
-            cmd = adapter.inference_command(ctx, "/tmp/example.wav")
+            cmd = adapter.inference_command(ctx, "/tmp/example.npz", "demo/recording")
             self.assertIn("--decoder", cmd)
             self.assertIn("casm", cmd)
             self.assertIn("--checkpoint", cmd)

@@ -61,7 +61,8 @@ def native_downbeat_decode(tracker, activations):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("audio", type=Path)
+    p.add_argument("audio", type=Path, nargs="?")
+    p.add_argument("--demixed-feature", type=Path)
     p.add_argument("--checkpoint", type=Path, required=True)
     p.add_argument("--repo-root", type=Path, default=ROOT)
     p.add_argument("--device", default="cuda:0")
@@ -74,11 +75,20 @@ def main():
     p.add_argument("--dropout", type=float, default=0.1)
     p.add_argument("--attn-len", type=int, default=5)
     a = p.parse_args()
+    if bool(a.audio) == bool(a.demixed_feature):
+        p.error("provide exactly one of audio or --demixed-feature")
     if not torch.cuda.is_available():
         raise RuntimeError("CUDA unavailable for Beat Transformer inference")
     device = torch.device(a.device)
-    audio = materialize_44100(a.audio, a.output.with_suffix(".44100.wav"))
-    features = native.audio_to_demixed_mel(audio)
+    if a.demixed_feature:
+        features = np.load(a.demixed_feature, allow_pickle=False)
+        if features.ndim != 3 or features.shape[1:] != (5, 128):
+            raise ValueError(
+                f"demixed feature must have shape (frames, 5, 128), got {features.shape}"
+            )
+    else:
+        audio = materialize_44100(a.audio, a.output.with_suffix(".44100.wav"))
+        features = native.audio_to_demixed_mel(audio)
     x = native.mel_to_model_input(features).to(device)
     model = Demixed_DilatedTransformerModel(
         attn_len=a.attn_len,
@@ -116,6 +126,9 @@ def main():
         downbeat_times_frames=downbeat,
         tempo_logits=tempo[0].cpu().numpy(),
         tempo_bpm=int(torch.argmax(tempo[0]).item()),
+        beat_activations=beat_act,
+        downbeat_activations=downbeat_act,
+        fps=np.asarray(fps),
         feature_shape=features.shape,
     )
     print(

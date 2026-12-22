@@ -17,6 +17,7 @@ from beatlab.config import (
     resolve_swarm_config,
 )
 from beatlab.datasets.registry import BeatThisImporter, read_registry, write_registry
+from beatlab.inference import run_inference
 from beatlab.partitions.engine import create_partition, load_manifest, save_manifest
 from beatlab.predictions import evaluate_predictions
 from beatlab.scheduler.queue import queue_status, run_queue
@@ -80,7 +81,31 @@ def build_parser() -> argparse.ArgumentParser:
     evaluate = commands.add_parser("evaluate", help="evaluate standardized prediction JSON")
     evaluate.add_argument("predictions")
     evaluate.add_argument("--registry", required=True)
+    evaluate.add_argument("--partition")
+    evaluate.add_argument("--role", choices=("train", "validation", "test"))
     evaluate.add_argument("--output")
+
+    infer = commands.add_parser("infer", help="run one checkpoint over a partition role")
+    infer.add_argument(
+        "model",
+        choices=(
+            "beat_this",
+            "explore_this",
+            "alignbeat",
+            "beat_transformer",
+            "mscnn_casm",
+            "tcn_casm",
+        ),
+    )
+    infer.add_argument("--config", required=True, help="model config or inline swarm config")
+    infer.add_argument("--checkpoint", required=True, help="explicit trained checkpoint path")
+    infer.add_argument("--registry", required=True)
+    infer.add_argument("--partition", required=True)
+    infer.add_argument("--role", required=True, choices=("train", "validation", "test"))
+    infer.add_argument("--output", required=True)
+    infer.add_argument("--environment-config", default="environments/research.yaml")
+    infer.add_argument("--gpu", required=True, help="physical GPU identifier")
+    infer.add_argument("--execute", action="store_true", help="confirm inference and output writes")
     return parser
 
 
@@ -199,8 +224,13 @@ def _queue_action(arguments: argparse.Namespace) -> int:
 
 
 def _evaluate_action(arguments: argparse.Namespace) -> int:
+    if bool(arguments.partition) != bool(arguments.role):
+        raise SystemExit("evaluate requires both --partition and --role for partition evaluation")
     result = evaluate_predictions(
-        resolve_path(arguments.predictions), resolve_path(arguments.registry)
+        resolve_path(arguments.predictions),
+        resolve_path(arguments.registry),
+        resolve_path(arguments.partition) if arguments.partition else None,
+        arguments.role,
     )
     rendered = json.dumps(result, indent=2)
     if arguments.output:
@@ -209,6 +239,24 @@ def _evaluate_action(arguments: argparse.Namespace) -> int:
         output.write_text(rendered + "\n")
     print(rendered)
     return 0
+
+
+def _infer_action(arguments: argparse.Namespace) -> int:
+    if not arguments.execute:
+        raise SystemExit("infer requires explicit --execute before running a checkpoint")
+    result = run_inference(
+        arguments.model,
+        resolve_path(arguments.config),
+        resolve_path(arguments.checkpoint),
+        resolve_path(arguments.registry),
+        resolve_path(arguments.partition),
+        arguments.role,
+        resolve_path(arguments.output),
+        gpu=arguments.gpu,
+        environment_config=resolve_path(arguments.environment_config),
+    )
+    print(json.dumps(result, indent=2))
+    return int(result.get("failed_recordings", 0) > 0)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -224,6 +272,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         ("queue", "run"): _queue_action,
         ("queue", "status"): _queue_action,
         ("evaluate", None): _evaluate_action,
+        ("infer", None): _infer_action,
     }
     return handlers[(arguments.command, getattr(arguments, "action", None))](arguments)
 

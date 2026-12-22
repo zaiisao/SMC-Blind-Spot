@@ -5,6 +5,9 @@ models:
   beat_this: /home/sogang/mnt/db_2/anaconda3/envs/analyze-smc/bin/python
   explore_this: /home/sogang/mnt/db_1/anaconda3/envs/explore-this/bin/python
   alignbeat: /home/sogang/mnt/db_1/anaconda3/envs/alignbeat/bin/python
+  beat_transformer: /disk4/anaconda3/envs/beatlab-beat-transformer/bin/python
+  mscnn_casm: /disk4/anaconda3/envs/beatlab-beat-transformer/bin/python
+  tcn_casm: /disk4/anaconda3/envs/beatlab-beat-transformer/bin/python
 
 assets:
   annotations: /home/sogang/jaehoon/Analyze-SMC/third-party/beat_this_annotations
