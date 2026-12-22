@@ -409,6 +409,29 @@ class BeatLabTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "hash mismatch"):
             load_manifest(target, records)
 
+    def test_group_aware_role_exclusions_allocate_using_recording_counts(self):
+        records = (
+            [
+                record(self.root, "large_train", str(index), group="large-train")
+                for index in range(4)
+            ]
+            + [
+                record(self.root, "large_validation", str(index), group="large-validation")
+                for index in range(4)
+            ]
+            + [record(self.root, "small", "0", group="small")]
+        )
+        partition = create_partition(
+            records,
+            ratios={"train": 0.5, "validation": 0.5, "test": 0.0},
+            exclude_datasets_by_role={"train": ["large_validation"], "validation": ["large_train"]},
+            group_aware=True,
+            seed=0,
+        )
+        self.assertEqual(len(partition["recordings"]["train"]), 4)
+        self.assertEqual(len(partition["recordings"]["validation"]), 5)
+        self.assertEqual(partition["recordings"]["test"], [])
+
     def test_duplicate_membership_and_group_leakage_rejected(self):
         records = [
             record(self.root, "d", str(i), group="same" if i < 2 else str(i)) for i in range(3)

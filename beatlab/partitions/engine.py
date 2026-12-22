@@ -126,7 +126,8 @@ def create_partition(
                 if not eligible_roles:
                     continue
                 eligible_units.append((unit, eligible_roles))
-            targets = {role: ratios_for_split[role] * len(eligible_units) for role in ROLES}
+            eligible_recordings = sum(len(unit) for unit, _ in eligible_units)
+            targets = {role: ratios_for_split[role] * eligible_recordings for role in ROLES}
             counts = Counter()
             for unit, eligible_roles in eligible_units:
                 role = min(
