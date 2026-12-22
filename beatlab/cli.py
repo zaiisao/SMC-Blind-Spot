@@ -18,6 +18,7 @@ from beatlab.config import (
 )
 from beatlab.datasets.registry import BeatThisImporter, read_registry, write_registry
 from beatlab.partitions.engine import create_partition, load_manifest, save_manifest
+from beatlab.predictions import evaluate_predictions
 from beatlab.scheduler.queue import queue_status, run_queue
 from beatlab.scheduler.swarm import execute, prepare_swarm
 
@@ -75,6 +76,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     queue_status_parser = queue.add_parser("status", help="show persisted queue status")
     queue_status_parser.add_argument("--state-file", required=True)
+
+    evaluate = commands.add_parser("evaluate", help="evaluate standardized prediction JSON")
+    evaluate.add_argument("predictions")
+    evaluate.add_argument("--registry", required=True)
+    evaluate.add_argument("--output")
     return parser
 
 
@@ -192,6 +198,19 @@ def _queue_action(arguments: argparse.Namespace) -> int:
     return 1 if result["counts"]["failed"] else 0
 
 
+def _evaluate_action(arguments: argparse.Namespace) -> int:
+    result = evaluate_predictions(
+        resolve_path(arguments.predictions), resolve_path(arguments.registry)
+    )
+    rendered = json.dumps(result, indent=2)
+    if arguments.output:
+        output = resolve_path(arguments.output)
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(rendered + "\n")
+    print(rendered)
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     arguments = parser.parse_args(argv)
@@ -204,8 +223,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         ("swarm", "run"): _swarm_action,
         ("queue", "run"): _queue_action,
         ("queue", "status"): _queue_action,
+        ("evaluate", None): _evaluate_action,
     }
-    return handlers[(arguments.command, arguments.action)](arguments)
+    return handlers[(arguments.command, getattr(arguments, "action", None))](arguments)
 
 
 if __name__ == "__main__":
