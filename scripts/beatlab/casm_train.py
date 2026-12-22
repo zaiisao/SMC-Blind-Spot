@@ -304,7 +304,7 @@ def main():
         "recipe": args.recipe,
         "seed": args.seed,
         "model_hyperparameters": hyper,
-        "training_config": cfg,
+        "training_config": {key: value for key, value in cfg.items() if key != "epochs"},
         "partition": manifest.get("partition"),
         "recordings": {
             recording_id: {
@@ -362,6 +362,10 @@ def main():
         pos_weight=pos_weights["downbeat"], tolerance=int(cfg.get("tolerance", 3))
     )
     epochs = int(cfg.get("epochs", 1))
+    if args.resume and epochs <= start_epoch:
+        raise ValueError(
+            f"resume epoch limit {epochs} must be greater than checkpoint epoch {start_epoch}"
+        )
     augmentations = cfg.get("augmentations", {})
     train = FeatureDataset(
         manifest, "train", frames=train_frames, augmentations=augmentations, seed=args.seed

@@ -192,6 +192,189 @@ class BeatLabTests(unittest.TestCase):
         self.assertFalse(loaded.downbeat_available)
         self.assertEqual(loaded.annotation_text, contents)
 
+    def test_native_adapters_keep_partial_beat_labels_and_mask_downbeats(self):
+        import numpy as np
+
+        complete = record(self.root, "fixture", "complete", downbeats=True)
+        partial_base = record(self.root, "fixture", "partial", downbeats=True)
+        partial_text = "0.123456789 1\n0.5\n"
+        partial = replace(
+            partial_base,
+            beat_positions=(1, None),
+            downbeat_times=None,
+            downbeat_available=False,
+            annotation_text=partial_text,
+            annotation_sha256=hashlib.sha256(partial_text.encode()).hexdigest(),
+            annotation_issues=(
+                "line 2: missing beat position label",
+                "dataset declares downbeats but beat positions are incomplete",
+            ),
+        )
+        for item in (complete, partial):
+            np.save(item.feature_path, np.zeros((8, 128), dtype=np.float32))
+        partition = {
+            "recordings": {
+                "train": [complete.recording_id],
+                "validation": [partial.recording_id],
+                "test": [],
+            }
+        }
+        from beatlab.adapters.native import AlignBeatAdapter, ExploreThisAdapter
+
+        for adapter_type in (BeatThisAdapter, ExploreThisAdapter, AlignBeatAdapter):
+            output = self.root / adapter_type.__name__
+            output.mkdir()
+            context = RunContext(
+                adapter_type.__name__,
+                self.root,
+                output,
+                partition,
+                {"hyperparameters": {"pitch_augmentation": False, "tempo_augmentation": False}},
+                [complete, partial],
+            )
+            native = adapter_type().prepare_data(context)
+            complete_file = native / "annotations/fixture/annotations/beats/complete.beats"
+            partial_file = (
+                native / "annotations/fixture__beatlab_no_downbeats/annotations/beats/partial.beats"
+            )
+            self.assertEqual(np.loadtxt(complete_file).shape, (2, 2))
+            partial_times = np.loadtxt(partial_file)
+            self.assertEqual(partial_times.shape, (2,))
+            np.testing.assert_allclose(partial_times, partial.beat_times)
+            self.assertTrue(
+                json.loads(
+                    (native / "annotations/fixture__beatlab_no_downbeats/info.json").read_text()
+                )["has_downbeats"]
+                is False
+            )
+
+    def test_beat_transformer_loader_masks_partial_downbeats_but_keeps_beats(self):
+        import ast
+        import types
+        from typing import Any
+
+        import numpy as np
+
+        from beatlab.adapters.beat_transformer import _DATA_MODULE
+
+        tree = ast.parse(_DATA_MODULE)
+        loader_function = next(
+            node
+            for node in tree.body
+            if isinstance(node, ast.FunctionDef) and node.name == "build_loaders"
+        )
+        module = ast.Module(body=[loader_function], type_ignores=[])
+        captured = {}
+
+        def dataset_processing(**kwargs):
+            captured[kwargs["mode"]] = kwargs["full_annotation"]
+            return types.SimpleNamespace()
+
+        namespace = {
+            "Any": Any,
+            "DataLoader": lambda dataset, **kwargs: dataset,
+            "Path": Path,
+            "dataset_processing": dataset_processing,
+            "json": json,
+            "np": np,
+        }
+        exec(compile(module, "beatlab_data.py", "exec"), namespace)
+        feature_path = self.root / "partial.npy"
+        np.save(feature_path, np.zeros((4, 5, 128), dtype=np.float32))
+        manifest_path = self.root / "recordings.json"
+        manifest_path.write_text(
+            json.dumps(
+                {
+                    "partial/song": {
+                        "role": "train",
+                        "feature_path": str(feature_path),
+                        "annotation": [[0.1, 1], [0.5, None]],
+                        "downbeat_available": False,
+                    }
+                }
+            )
+        )
+        namespace["build_loaders"](manifest_path, 50, 4)
+        annotation = captured["train"]["partial/song"][2][0]
+        np.testing.assert_allclose(annotation, [0.1, 0.5])
+
+    def test_resume_signatures_allow_epoch_extension_only(self):
+        from beatlab.adapters.beat_transformer import _patch_upstream_train, _resume_signature
+
+        rec = record(self.root, "fixture", "song")
+        partition = {"recordings": {"train": [rec.recording_id], "validation": [], "test": []}}
+        first = RunContext(
+            "resume", self.root, self.root, partition, {"hyperparameters": {"max_epochs": 5}}, [rec]
+        )
+        extended = RunContext(
+            "resume",
+            self.root,
+            self.root,
+            partition,
+            {"hyperparameters": {"max_epochs": 12}},
+            [rec],
+        )
+        self.assertEqual(
+            BeatThisAdapter()._resume_signature(first, "source"),
+            BeatThisAdapter()._resume_signature(extended, "source"),
+        )
+        changed_native_science = RunContext(
+            "resume",
+            self.root,
+            self.root,
+            partition,
+            {"hyperparameters": {"max_epochs": 12, "learning_rate": 0.01}},
+            [rec],
+        )
+        self.assertNotEqual(
+            BeatThisAdapter()._resume_signature(first, "source"),
+            BeatThisAdapter()._resume_signature(changed_native_science, "source"),
+        )
+        bt_first = RunContext(
+            "resume", self.root, self.root, partition, {"hyperparameters": {"epochs": 5}}, [rec]
+        )
+        bt_extended = RunContext(
+            "resume", self.root, self.root, partition, {"hyperparameters": {"epochs": 12}}, [rec]
+        )
+        self.assertEqual(
+            _resume_signature(bt_first, "source"), _resume_signature(bt_extended, "source")
+        )
+        changed_science = RunContext(
+            "resume",
+            self.root,
+            self.root,
+            partition,
+            {"hyperparameters": {"epochs": 12, "learning_rate": 0.01}},
+            [rec],
+        )
+        self.assertNotEqual(
+            _resume_signature(bt_first, "source"), _resume_signature(changed_science, "source")
+        )
+
+        revision = subprocess.check_output(
+            ["git", "rev-parse", "HEAD:third-party/Beat-Transformer"], text=True
+        ).strip()
+        upstream_train = subprocess.check_output(
+            [
+                "git",
+                "-C",
+                "third-party/Beat-Transformer",
+                "show",
+                f"{revision}:code/train.py",
+            ],
+            text=True,
+        )
+        patched_train = _patch_upstream_train(upstream_train, bt_extended, "resume-signature")
+        compile(patched_train, "beat-transformer-train.py", "exec")
+        self.assertIn('scheduler.load_state_dict(_beatlab_state["scheduler"])', patched_train)
+        self.assertIn("for epoch in range(_beatlab_start, N_EPOCH)", patched_train)
+
+        casm_source = (
+            Path(__file__).resolve().parents[1] / "scripts/beatlab/casm_train.py"
+        ).read_text()
+        self.assertIn('if key != "epochs"', casm_source)
+        self.assertIn('sched.load_state_dict(state["scheduler_state"])', casm_source)
+
     def test_registry_text_and_parsed_annotation_fields_cannot_diverge(self):
         rec = record(self.root, "mismatch", "song")
         mismatched = replace(rec, annotation_text="0.25\n0.5\n")

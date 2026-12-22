@@ -285,6 +285,9 @@ class NativeBeatTrackingAdapter:
             for key, value in context.config.items()
             if key not in {"resume_checkpoint", "python_executable"}
         }
+        hyperparameters = dict(config.get("hyperparameters", {}))
+        hyperparameters.pop("max_epochs", None)
+        config["hyperparameters"] = hyperparameters
         checkpoint_paths = []
         initialization = config.get("initialization")
         if isinstance(initialization, dict) and initialization.get("checkpoint"):
@@ -350,18 +353,27 @@ class NativeBeatTrackingAdapter:
             ann_root = staging / "annotations"
             spec_root = staging / "audio/spectrograms"
             grouped: dict[str, list] = {}
+            downbeat_values_by_dataset: dict[str, set[bool]] = {}
             for rec in selected:
-                grouped.setdefault(rec.dataset_id, []).append(rec)
+                downbeat_values_by_dataset.setdefault(rec.dataset_id, set()).add(
+                    rec.downbeat_available
+                )
+            storage_dataset_by_id = {}
+            for rec in selected:
+                storage_dataset = rec.dataset_id
+                if (
+                    len(downbeat_values_by_dataset[rec.dataset_id]) > 1
+                    and not rec.downbeat_available
+                ):
+                    storage_dataset = f"{rec.dataset_id}__beatlab_no_downbeats"
+                storage_dataset_by_id[rec.recording_id] = storage_dataset
+                grouped.setdefault(storage_dataset, []).append(rec)
             for dataset, dataset_records in sorted(grouped.items()):
-                downbeat_values = {r.downbeat_available for r in dataset_records}
-                if len(downbeat_values) != 1:
-                    raise ValueError(
-                        f"Beat This native info.json is dataset-level; mixed downbeat availability in {dataset}"
-                    )
+                has_downbeats = dataset_records[0].downbeat_available
                 dataset_ann = ann_root / dataset
                 (dataset_ann / "annotations/beats").mkdir(parents=True, exist_ok=True)
                 (dataset_ann / "info.json").write_text(
-                    json.dumps({"has_downbeats": downbeat_values.pop()}, sort_keys=True) + "\n"
+                    json.dumps({"has_downbeats": has_downbeats}, sort_keys=True) + "\n"
                 )
                 role_by_id = {
                     rid: role for role in ("train", "validation") for rid in members[role]
@@ -370,20 +382,27 @@ class NativeBeatTrackingAdapter:
                 archive_by_dataset = {}
                 for rec in sorted(dataset_records, key=lambda r: r.recording_id):
                     dataset_stem, stem = rec.recording_id.split("/", 1)
-                    if dataset_stem != dataset:
+                    if dataset_stem != rec.dataset_id:
                         raise ValueError(f"recording ID dataset mismatch: {rec.recording_id}")
                     target_ann = dataset_ann / "annotations/beats" / f"{stem}.beats"
-                    target_ann.write_text(annotation_text(rec))
+                    if rec.downbeat_available:
+                        canonical_annotation = annotation_text(rec)
+                    else:
+                        canonical_annotation = "".join(
+                            f"{timestamp}\n" for timestamp in rec.beat_times
+                        )
+                    target_ann.write_text(canonical_annotation)
                     native_role = "train" if role_by_id[rec.recording_id] == "train" else "val"
                     split_lines.append(f"{stem}\t{native_role}\n")
                     kind, feature_source = self._resolve_features(rec, hyper)
-                    target_dataset = spec_root / dataset
+                    native_dataset = storage_dataset_by_id[rec.recording_id]
+                    target_dataset = spec_root / native_dataset
                     target_dataset.mkdir(parents=True, exist_ok=True)
                     if kind == "archive":
-                        prior = archive_by_dataset.setdefault(dataset, feature_source)
+                        prior = archive_by_dataset.setdefault(native_dataset, feature_source)
                         if prior != feature_source:
                             raise ValueError(f"multiple NPZ feature archives for dataset {dataset}")
-                        dest = spec_root / f"{dataset}.npz"
+                        dest = spec_root / f"{native_dataset}.npz"
                         if not dest.exists():
                             dest.symlink_to(feature_source.resolve())
                     else:

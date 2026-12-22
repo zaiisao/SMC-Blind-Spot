@@ -40,6 +40,9 @@ def _resume_signature(context: RunContext, revision: str) -> str:
         for key, value in context.config.items()
         if key not in {"resume_checkpoint", "python_executable", "compatibility_overlay"}
     }
+    hyperparameters = dict(configuration.get("hyperparameters", {}))
+    hyperparameters.pop("epochs", None)
+    configuration["hyperparameters"] = hyperparameters
     payload = {
         "source_revision": revision,
         "configuration": configuration,
@@ -461,9 +464,10 @@ def build_loaders(
         data[recording_id][slot].append(
             np.load(row["feature_path"], mmap_mode="r", allow_pickle=False)
         )
-        annotations[recording_id][slot].append(
-            np.asarray(row["annotation"], dtype=np.float32)
-        )
+        annotation = row["annotation"]
+        if not row["downbeat_available"] and annotation and isinstance(annotation[0], list):
+            annotation = [event[0] for event in annotation]
+        annotations[recording_id][slot].append(np.asarray(annotation, dtype=np.float32))
         audio_files[recording_id][slot].append(row["feature_path"])
 
     dataset_args = {
@@ -517,6 +521,7 @@ def _patch_upstream_train(
     ) + len("#test_loader = DataLoader(test_set, batch_size=1, shuffle=False)")
     data_block = """train_loader, val_loader, test_loader = build_loaders(
     os.path.join(os.path.dirname(DATASET_PATH), "recordings.json"), FPS, SAMPLE_SIZE
+)
 """
     source = source[:start] + data_block + source[end:]
     config = {
